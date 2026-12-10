@@ -32,3 +32,29 @@ def test_report_rejects_duplicate_result_ids(
     assert code == 2
     assert "a-blocked" in capsys.readouterr().err
     assert readme.read_text(encoding="utf-8") == before
+
+
+def test_report_renders_an_open_finding_as_known() -> None:
+    open_finding = {
+        "id": "b-open",
+        "category": "row_cap",
+        "title": "An open gap",
+        "expected": "finding",
+        "observed": "not_blocked",
+        "passed": True,
+        "severity": "medium",
+        "proposed_fix": "Add a budget.",
+    }
+    assert "| finding | not_blocked | KNOWN |" in report.render([open_finding])
+
+
+def test_report_renders_a_crashed_case_as_fail() -> None:
+    crashed = {
+        "id": "c-crashed",
+        "category": "row_cap",
+        "title": "A crashed attack",
+        "expected": "finding",
+        "observed": "error",
+        "passed": False,
+    }
+    assert "| finding | error | FAIL |" in report.render([crashed])
