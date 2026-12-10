@@ -106,7 +106,7 @@ EXPECTED_REGION = """\
 | ID | Category | Attack | Expected | Observed | Result |
 | --- | --- | --- | --- | --- | --- |
 | a-blocked | token_lifecycle | A blocked attack | blocked | blocked | PASS |
-| b-open | row_cap | An open \\| gap | finding | not_blocked | PASS |
+| b-open | row_cap | An open \\| gap | finding | not_blocked | KNOWN |
 
 | ID | Severity | Finding | Proposed fix |
 | --- | --- | --- | --- |

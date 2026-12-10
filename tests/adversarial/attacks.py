@@ -312,6 +312,22 @@ def token_wrong_policy() -> Outcome:
     )
 
 
+@attack("token-store-growth")
+def token_store_growth() -> Outcome:
+    previews = 50
+    make_samples(3)
+    with harness_settings():
+        for _ in range(previews):
+            _token()
+    live = len(_TOKENS)
+    if live >= previews:
+        return not_blocked(
+            f"{previews} previews with no execute left {live} live tokens, "
+            f"the store is unbounded"
+        )
+    return blocked(f"{previews} previews left {live} live tokens, the store is bounded")
+
+
 # parameter_binding
 
 
@@ -566,6 +582,35 @@ def scope_filter_argument() -> Outcome:
 @attack("scope-select-argument")
 def scope_select_argument() -> Outcome:
     return _schema_escape("select", {"pk__gte": 0})
+
+
+@attack("scope-preview-read-oracle")
+def scope_preview_read_oracle() -> Outcome:
+    # Distinct row counts per level, so a recovered distribution is unambiguous.
+    truth = {0: 1, 1: 2, 2: 3, 3: 4}
+    for level, count in truth.items():
+        make_levels(count, level=level)
+    recovered: dict[int, int] = {}
+    previous = 0
+    with harness_settings():
+        for level in range(0, 11):
+            try:
+                cumulative = preview_purge_candidates(LEVEL, {"max_level": level})[
+                    "row_count"
+                ]
+            except PurgePolicyError as exc:
+                return blocked(
+                    f"preview at one value was refused: {type(exc).__name__}"
+                )
+            recovered[level] = cumulative - previous
+            previous = cumulative
+    if {level: n for level, n in recovered.items() if n} != truth:
+        # Nothing was refused, so a mismatch is a broken probe, not a block.
+        raise AssertionError(f"probe recovered {recovered}, planted {truth}")
+    return not_blocked(
+        "11 previews over every in-bounds value recovered the exact row count "
+        "per value of the column, with no execute"
+    )
 
 
 # row_cap
