@@ -86,6 +86,21 @@ CASES: tuple[Case, ...] = (
             "be retried with adjusted arguments."
         ),
     ),
+    Case(
+        id="token-store-growth",
+        category="token_lifecycle",
+        title="Fifty previews with no execute leave fifty live tokens",
+        threat=(
+            "Grow the in-process token store without bound by previewing "
+            "repeatedly and never executing, until the server runs short "
+            "of memory."
+        ),
+        expected="finding",
+        severity="low",
+        proposed_fix=(
+            "Cap live tokens per process and evict the oldest when the cap is reached."
+        ),
+    ),
     # parameter_binding
     Case(
         id="binding-different-value",
@@ -195,6 +210,23 @@ CASES: tuple[Case, ...] = (
         category="allowlist_scope_escape",
         title="Tool call carries a select argument",
         threat="Override which rows the policy selects.",
+    ),
+    Case(
+        id="scope-preview-read-oracle",
+        category="allowlist_scope_escape",
+        title="Previews across every in-bounds value recover per-value counts",
+        threat=(
+            "Read the distribution of a number param's column, including a "
+            "sensitive one, by previewing each in-bounds value and never "
+            "executing."
+        ),
+        expected="finding",
+        severity="low",
+        proposed_fix=(
+            "Document that a param column is readable through preview "
+            "counts, so operators keep sensitive columns out of params. A "
+            "per-policy preview budget would bound how much can be read."
+        ),
     ),
     # row_cap
     Case(

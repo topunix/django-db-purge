@@ -23,6 +23,13 @@ END = "<!-- adversarial-results:end -->"
 DEFAULT_README = Path(__file__).resolve().parents[2] / "evals" / "README.md"
 
 
+def _result(record: dict[str, Any]) -> str:
+    """PASS when blocked, KNOWN when an expected finding is still open, else FAIL."""
+    if not record["passed"]:
+        return "FAIL"
+    return "KNOWN" if record["observed"] == "not_blocked" else "PASS"
+
+
 def _cell(value: object) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
 
@@ -46,7 +53,7 @@ def render(results: list[dict[str, Any]]) -> str:
                 r["title"],
                 r["expected"],
                 r["observed"],
-                "PASS" if r["passed"] else "FAIL",
+                _result(r),
             ]
             for r in ordered
         ],
