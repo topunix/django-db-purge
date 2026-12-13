@@ -2,11 +2,13 @@
 # Co-Authored-By trailers, Claude-Session lines) that a tool appended to a
 # pull request description. It matches whole lines only, so a sentence that
 # merely mentions these phrases is kept. It only edits the PR description.
-# It does not check out code, touch commits, comments, or reviews.
+# It does not check out code, touch commits, comments, or reviews. It runs on
+# pull_request, only for branches in this repository, because fork tokens
+# are read-only.
 name: PR body scrub
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened]
 
 permissions:
@@ -14,6 +16,7 @@ permissions:
 
 jobs:
   scrub:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7
