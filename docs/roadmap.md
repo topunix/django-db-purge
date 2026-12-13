@@ -23,7 +23,17 @@ and are measured against a real load test before they are changed. retention-hol
 cascade-preview are parked in Unscheduled. If they return, they add their own sections to
 the attack registry.
 
-1. **release-2-0**: version bump to 2.0.0 and a migration note showing the old `days`
+1. **readme-restructure**: cut README.md to a pitch, a quickstart, one example, a tool
+   summary, and limits, and move reference material to docs/.
+   Decided: written for the released 2.0 state, with no status banner and one install
+   command. Merges immediately before release-2-0.
+   Decided: no content is lost. Reference sections move, they are not deleted.
+   Decided: Known limits lists every open finding in evals/README.md.
+   Resolve before starting: the docs/ file layout. Whether Development moves to
+   CONTRIBUTING.md.
+   Verify: README.md on master is under 250 lines and docs/policies.md exists.
+
+2. **release-2-0**: version bump to 2.0.0 and a migration note showing the old `days`
    call expressed as a policy. The maintainer publishes to PyPI through the existing
    `publish.yml` release workflow after the PR merges.
    Decided: the task never publishes, tags, or creates a GitHub release.
@@ -34,10 +44,11 @@ the attack registry.
      invalid. In 1.x a value of 0 blocked every purge.
    Also: fix the stale classifiers in `setup.py` (Python 3.5 and 3.6, Django 2.0) to
    match `python_requires`.
+   Depends on: readme-restructure.
    Verify: `setup.py` on `master` has version 2.0.0 and the README has a migration
    section.
 
-2. **cron-batched-delete**: the db_purge cron command deletes in bounded batches instead
+3. **cron-batched-delete**: the db_purge cron command deletes in bounded batches instead
    of one count() and one queryset.delete().
    Decided: measure first. Run it against a large, growing table under load and record
    the numbers before changing anything, so the change ships with a before and after.
@@ -55,7 +66,7 @@ the attack registry.
    Verify: a test on master asserts db_purge deletes in more than one batch when matches
    exceed the batch size.
 
-3. **roadmap-command-ship-cleanup**: make the /roadmap command delete the shipped
+4. **roadmap-command-ship-cleanup**: make the /roadmap command delete the shipped
    roadmap entry and its task spec on the branch, inside the PR that ships the work.
    Decided: Both deletions happen in the shipping PR, not after merge. The command's
    report drops the "Roadmap entries to delete once merged" section and instead
@@ -68,7 +79,7 @@ the attack registry.
    roadmap entry and docs/tasks/<slug>.md on the branch, and contains no "delete once
    merged" wording.
 
-4. **audit-log-truncation**: cap the logged size of tool arguments so oversized inputs
+5. **audit-log-truncation**: cap the logged size of tool arguments so oversized inputs
    cannot bloat the audit log.
    Decided: Threshold is 4096 characters. Past it, log the first 4096 characters, the
    original length, and a sha256 of the full value.
@@ -76,7 +87,7 @@ the attack registry.
    rejected ones.
    Verify: injection-oversized-string reports blocked in evals/README.md.
 
-5. **deletion-budget**: enforce a rolling-window deletion budget per policy so repeated
+6. **deletion-budget**: enforce a rolling-window deletion budget per policy so repeated
    preview and execute cycles cannot exceed the row cap in aggregate.
    Resolve before starting: Window length and default budget. Where budget state lives
    (database table or cache). Behavior across multiple server processes.
