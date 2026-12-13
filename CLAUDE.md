@@ -31,7 +31,7 @@ operations without a prior preview of exactly those rows.
 
 ## Architecture (decided, do not relitigate)
 
-- FastMCP 3.x for the server. Not the raw MCP SDK, not FastAPI-MCP.
+- FastMCP 4.x for the server. Not the raw MCP SDK, not FastAPI-MCP.
 - The server runs inside Django as a management command:
   python manage.py purge_mcp_server
   This boots Django settings, the ORM, and the app registry, then calls
