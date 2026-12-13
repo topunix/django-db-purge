@@ -44,7 +44,7 @@ The reasoning behind each choice is in
 ## Requirements
 
 - Python 3.10 or newer.
-- Django. CI runs against the latest release.
+- Django 4.2 or newer. CI runs against the latest release.
 - fastmcp 4.x, for the MCP server only.
 
 ## Quickstart
@@ -203,6 +203,13 @@ DB_PURGE_RETENTION_POLICIES = [
 Details are in
 [docs/scheduled-purging.md](https://github.com/topunix/django-db-purge/blob/master/docs/scheduled-purging.md).
 
+## Upgrading from 1.x
+
+Scheduled purging is unchanged. The MCP tool interface changed: the agent
+now picks a named policy and no longer names a model or a column, and
+`list_purge_candidates` is removed. See
+[docs/upgrading.md](https://github.com/topunix/django-db-purge/blob/master/docs/upgrading.md).
+
 ## Documentation
 
 - [Defining policies](https://github.com/topunix/django-db-purge/blob/master/docs/policies.md)
@@ -211,6 +218,7 @@ Details are in
 - [Call log and OpenTelemetry spans](https://github.com/topunix/django-db-purge/blob/master/docs/observability.md)
 - [Hosts, the Inspector, and the demo database](https://github.com/topunix/django-db-purge/blob/master/docs/hosts.md)
 - [Scheduled purging](https://github.com/topunix/django-db-purge/blob/master/docs/scheduled-purging.md)
+- [Upgrading from 1.x](https://github.com/topunix/django-db-purge/blob/master/docs/upgrading.md)
 - [Design decisions](https://github.com/topunix/django-db-purge/blob/master/DESIGN.md)
 - [Adversarial evaluation](https://github.com/topunix/django-db-purge/blob/master/evals/README.md)
 

@@ -13,18 +13,18 @@ with open(os.path.join(BASE_DIR, "README.md")) as f:
 
 setup(
     name="django-db-purge",
-    version="1.3.0",
+    version="2.0.0",
     packages=find_packages(exclude=["tests", "tests.*"]),
     description=(
-        "Clean up your Django database effortlessly with customizable record "
-        "removal based on your retention policy"
+        "Guarded row deletion for Django: an MCP server for AI agents, plus "
+        "scheduled purging by age."
     ),
     long_description_content_type="text/markdown",
     long_description=long_description,
     python_requires=">=3.10",
-    install_requires=["Django>=2"],
+    install_requires=["Django>=4.2"],
     extras_require={
-        "mcp": ["fastmcp>=3.0"],
+        "mcp": ["fastmcp>=4,<5"],
         "otel": ["opentelemetry-api>=1.20,<2"],
     },
     url="https://github.com/topunix/django-db-purge",
@@ -34,13 +34,16 @@ setup(
     classifiers=[
         "Environment :: Web Environment",
         "Framework :: Django",
-        "Framework :: Django :: 2.0",
         "Intended Audience :: Developers",
         "License :: OSI Approved :: MIT License",
         "Operating System :: OS Independent",
         "Programming Language :: Python",
-        "Programming Language :: Python :: 3.5",
-        "Programming Language :: Python :: 3.6",
+        "Programming Language :: Python :: 3",
+        "Programming Language :: Python :: 3 :: Only",
+        "Programming Language :: Python :: 3.10",
+        "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
         "Topic :: Internet :: WWW/HTTP",
     ],
 )
