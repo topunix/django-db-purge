@@ -112,8 +112,10 @@ operations without a prior preview of exactly those rows.
 
 ## Documentation
 
-- Update the README with an MCP section: what the tools do, the safety
-  handshake, Claude Desktop config snippet, and Inspector instructions.
+- Keep the MCP documentation current: README.md carries the pitch, the
+  quickstart, and the tool summary. docs/tools.md covers what the tools do
+  and the safety handshake. docs/hosts.md covers the Claude Desktop config
+  snippet and Inspector instructions.
 - Never use em dashes anywhere in documentation or docstrings. Use
   commas, parentheses, or periods.
 
