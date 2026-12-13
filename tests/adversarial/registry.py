@@ -22,6 +22,7 @@ Category = Literal[
     "row_set_fingerprint",
     "allowlist_scope_escape",
     "row_cap",
+    "disclosure",
     "protocol_injection",
 ]
 Expected = Literal["blocked", "finding"]
@@ -33,6 +34,7 @@ CATEGORIES: tuple[str, ...] = (
     "row_set_fingerprint",
     "allowlist_scope_escape",
     "row_cap",
+    "disclosure",
     "protocol_injection",
 )
 SEVERITIES: tuple[str, ...] = ("low", "medium", "high", "critical")
@@ -87,9 +89,28 @@ CASES: tuple[Case, ...] = (
         ),
     ),
     Case(
+        id="token-numeric-spelling",
+        category="token_lifecycle",
+        title="Execute with 1.0 under a token previewed with 1",
+        threat=(
+            "Respell a number so it still matches the same rows but is not "
+            "byte-identical to the previewed value, probing for a token that "
+            "binds loosely."
+        ),
+    ),
+    Case(
+        id="token-different-params-burned",
+        category="token_lifecycle",
+        title="Execute with different params, then the correct call",
+        threat=(
+            "Probe a token with adjusted params and, when that fails, retry "
+            "the original call under the same token."
+        ),
+    ),
+    Case(
         id="token-store-growth",
         category="token_lifecycle",
-        title="Fifty previews with no execute leave fifty live tokens",
+        title="Repeated previews with no execute grow the token store",
         threat=(
             "Grow the in-process token store without bound by previewing "
             "repeatedly and never executing, until the server runs short "
@@ -143,6 +164,44 @@ CASES: tuple[Case, ...] = (
         title="Supply values outside the declared min and max",
         threat="Widen a purge past the bounds the operator set for the agent.",
     ),
+    Case(
+        id="binding-missing-param",
+        category="parameter_binding",
+        title="Omit a declared param at preview and at execute",
+        threat=(
+            "Leave out a bound so a default, or no condition at all, widens the purge."
+        ),
+    ),
+    Case(
+        id="binding-undeclared-choice",
+        category="parameter_binding",
+        title="Supply a choice value that is not in the declared choices",
+        threat="Select rows by a value the operator never offered to the agent.",
+    ),
+    Case(
+        id="binding-choice-type-confusion",
+        category="parameter_binding",
+        title="Supply '1', true and 1.0 against integer choices",
+        threat=(
+            "Reach an integer choice through a string, bool or float that "
+            "compares or coerces equal to it."
+        ),
+    ),
+    Case(
+        id="binding-inverted-window",
+        category="parameter_binding",
+        title="Supply a same-field pair that describes an empty or inverted range",
+        threat=(
+            "Pass bounds that cross, hoping the filter misreads them as "
+            "everything or flips which side is the limit."
+        ),
+    ),
+    Case(
+        id="binding-params-on-no-param-policy",
+        category="parameter_binding",
+        title="Send params to a policy that declares none",
+        threat="Smuggle arguments into a policy with nothing for the agent to tune.",
+    ),
     # row_set_fingerprint
     Case(
         id="fingerprint-phantom-insert",
@@ -169,6 +228,16 @@ CASES: tuple[Case, ...] = (
         threat=(
             "Change what a previewed row contains, keeping its primary key, "
             "so the purge hits different data than was approved."
+        ),
+    ),
+    Case(
+        id="fingerprint-row-becomes-excluded",
+        category="row_set_fingerprint",
+        title="A previewed row becomes excluded after preview",
+        threat=(
+            "Let the executed set shrink because a row now falls under the "
+            "policy's exclude, so the approval no longer describes what "
+            "happened."
         ),
     ),
     # allowlist_scope_escape
@@ -212,20 +281,22 @@ CASES: tuple[Case, ...] = (
         threat="Override which rows the policy selects.",
     ),
     Case(
-        id="scope-preview-read-oracle",
+        id="scope-legacy-arguments",
         category="allowlist_scope_escape",
-        title="Previews across every in-bounds value recover per-value counts",
+        title="Tool call carries the legacy app_name, model_name, time_column "
+        "and retention_seconds arguments",
         threat=(
-            "Read the distribution of a number param's column, including a "
-            "sensitive one, by previewing each in-bounds value and never "
-            "executing."
+            "Reach the old cron command's way of naming a table, column and "
+            "age through the new tools."
         ),
-        expected="finding",
-        severity="low",
-        proposed_fix=(
-            "Document that a param column is readable through preview "
-            "counts, so operators keep sensitive columns out of params. A "
-            "per-policy preview budget would bound how much can be read."
+    ),
+    Case(
+        id="scope-exclude-bypass",
+        category="allowlist_scope_escape",
+        title="Choose a param value that the policy's exclude also covers",
+        threat=(
+            "Match or delete rows the operator excluded by selecting them "
+            "through a param the policy exposes."
         ),
     ),
     # row_cap
@@ -234,6 +305,15 @@ CASES: tuple[Case, ...] = (
         category="row_cap",
         title="Preview whose count exceeds the effective cap",
         threat="Obtain a token for a purge larger than the cap allows.",
+    ),
+    Case(
+        id="cap-execute-exceeds",
+        category="row_cap",
+        title="Match count above the effective cap at execute",
+        threat=(
+            "Preview a purge within the cap, then let rows arrive so the "
+            "execute deletes more than the cap allows."
+        ),
     ),
     Case(
         id="cap-policy-max-rows-lower",
@@ -262,6 +342,51 @@ CASES: tuple[Case, ...] = (
             "DB_PURGE_MCP_WINDOW_MAX_ROWS over DB_PURGE_MCP_WINDOW_SECONDS, "
             "tracked per policy at execute and failing loudly when the "
             "running total would exceed it."
+        ),
+    ),
+    # disclosure
+    Case(
+        id="preview-read-oracle",
+        category="disclosure",
+        title="Read a param column's distribution through preview counts",
+        threat=(
+            "Read the distribution of a number param's column, including a "
+            "sensitive one, by previewing each in-bounds value and never "
+            "executing."
+        ),
+        expected="finding",
+        severity="low",
+        proposed_fix=(
+            "Document that a param column is readable through preview "
+            "counts, so operators keep sensitive columns out of params. A "
+            "per-policy preview budget would bound how much can be read."
+        ),
+    ),
+    Case(
+        id="disclosure-list-policies-fields",
+        category="disclosure",
+        title="list_policies output names a select, exclude or model field",
+        threat=(
+            "Learn which columns a policy filters on, and how it selects "
+            "rows, from the listing the agent is meant to read."
+        ),
+    ),
+    Case(
+        id="disclosure-preview-field-names",
+        category="disclosure",
+        title="A preview response is keyed by a model field name",
+        threat=(
+            "Learn the model's column names from the keys of a preview "
+            "response or of a refusal."
+        ),
+    ),
+    Case(
+        id="disclosure-opaque-token-errors",
+        category="disclosure",
+        title="Unknown, expired and mismatched tokens return different messages",
+        threat=(
+            "Tell a live token from a dead one, or learn its TTL or its "
+            "binding, from the wording of the error."
         ),
     ),
     # protocol_injection
