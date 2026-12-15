@@ -63,12 +63,6 @@ The agent then calls `preview_purge` and `execute_purge` with:
   `retention_seconds` arguments are rejected.
 - **Require fastmcp 4.x.** The `mcp` extra now installs `fastmcp>=4,<5`.
 
-## Supported Django versions
-
-Django 4.2, 5.0, and 5.1 are no longer supported. The floor is now Django
-5.2, and `install_requires` says `Django>=5.2`. Upgrade Django before
-upgrading django-db-purge. CI tests Django 5.2, 6.0, and 6.1.
-
 ## Behavior changes
 
 - **A preview over the row cap is refused.** It issues no token. In 1.x a
@@ -76,3 +70,11 @@ upgrading django-db-purge. CI tests Django 5.2, 6.0, and 6.1.
 - **`DB_PURGE_MCP_MAX_ROWS` must be a positive integer.** A value of 0 is
   invalid and the server will not start. In 1.x a value of 0 blocked every
   purge. To block every purge in 2.0, leave `DB_PURGE_MCP_POLICIES` unset.
+
+# Upgrading from 2.0 to 2.1
+
+## Supported Django versions
+
+Django 4.2, 5.0, and 5.1 are no longer supported. The floor is now Django
+5.2, and `install_requires` says `Django>=5.2`. Upgrade Django before
+upgrading django-db-purge. CI tests Django 5.2, 6.0, and 6.1.
