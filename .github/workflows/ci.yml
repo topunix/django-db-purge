@@ -18,19 +18,47 @@ concurrency:
 
 jobs:
   test:
+    name: test (py${{ matrix.python-version }}, django ${{ matrix.django }}, extras ${{ matrix.extra || 'none' }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - python-version: "3.10"
-            extra: ""
+            django: "5.2"
+            extra: "[mcp]"
+          - python-version: "3.11"
+            django: "5.2"
+            extra: "[mcp]"
           - python-version: "3.12"
-            extra: ""
+            django: "5.2"
+            extra: "[mcp]"
+          - python-version: "3.13"
+            django: "5.2"
+            extra: "[mcp]"
+          - python-version: "3.14"
+            django: "5.2"
+            extra: "[mcp]"
+          - python-version: "3.12"
+            django: "6.0"
+            extra: "[mcp]"
+          - python-version: "3.14"
+            django: "6.0"
+            extra: "[mcp]"
+          - python-version: "3.12"
+            django: "6.1"
+            extra: "[mcp]"
+          - python-version: "3.14"
+            django: "6.1"
+            extra: "[mcp]"
           - python-version: "3.10"
-            extra: "[mcp]"
+            django: "5.2"
+            extra: ""
           - python-version: "3.12"
-            extra: "[mcp]"
+            django: "6.1"
+            extra: ""
           - python-version: "3.12"
+            django: "6.1"
             extra: "[mcp,otel]"
             # The SDK is test-only: it provides InMemorySpanExporter.
             test-deps: opentelemetry-sdk
@@ -43,13 +71,30 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install ".${{ matrix.extra }}" ${{ matrix.test-deps }}
+      - name: Pin Django ${{ matrix.django }}
+        run: pip install "Django~=${{ matrix.django }}.0"
+      - name: Assert the installed Django series is ${{ matrix.django }}
+        run: |
+          python - <<'PY'
+          import django
+
+          installed = "{}.{}".format(*django.VERSION[:2])
+          expected = "${{ matrix.django }}"
+          assert installed == expected, f"expected Django {expected}, got {installed}"
+          print(f"Django {django.get_version()} matches series {expected}")
+          PY
       - name: Run tests
         run: python runtests.py
   test-postgres:
     # Runs the suite on PostgreSQL 17 so the select_for_update branch of
     # execute is exercised against a database that supports row locking
     # (SQLite does not). The driver is installed here only, not in setup.py.
+    name: test-postgres (django ${{ matrix.django }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        django: ["5.2", "6.1"]
     services:
       postgres:
         image: postgres:17
@@ -77,6 +122,18 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install ".[mcp]" "psycopg[binary]>=3,<4"
+      - name: Pin Django ${{ matrix.django }}
+        run: pip install "Django~=${{ matrix.django }}.0"
+      - name: Assert the installed Django series is ${{ matrix.django }}
+        run: |
+          python - <<'PY'
+          import django
+
+          installed = "{}.{}".format(*django.VERSION[:2])
+          expected = "${{ matrix.django }}"
+          assert installed == expected, f"expected Django {expected}, got {installed}"
+          print(f"Django {django.get_version()} matches series {expected}")
+          PY
       - name: Run tests on PostgreSQL
         run: python runtests.py
   lint:
