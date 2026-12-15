@@ -4,6 +4,8 @@ Issues and pull requests are welcome on GitHub.
 
 ## Development
 
+`ci-ok` is the required status check on `master`. Add any new CI job to its `needs` list in `ci.yml`.
+
 ### Running the tests
 
 From a bare checkout, install the package with the `mcp` extra

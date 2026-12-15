@@ -227,3 +227,21 @@ jobs:
           "
           "$RUNNER_TEMP/wheel-smoke-venv/bin/python" -m django help purge_mcp_server
           "$RUNNER_TEMP/wheel-smoke-venv/bin/python" -m django help db_purge
+  # ci-ok is the only check branch protection on master should require. It
+  # passes only when every job above passed, so renaming or adding matrix rows
+  # never changes the required name. Every new job in this file MUST be added
+  # to the needs list below, or a failure in it will not block a merge.
+  # if: always() is essential: without it a failed dependency makes this job
+  # skipped, and GitHub treats a skipped required check as passing.
+  ci-ok:
+    name: ci-ok
+    needs: [test, test-postgres, lint, adversarial, wheel-smoke-test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every needed job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'all(.[]; .result == "success")' > /dev/null
