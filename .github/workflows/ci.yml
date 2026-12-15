@@ -4,13 +4,17 @@ on:
   pull_request:
   push:
     branches: [master]
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # When publish.yml calls this workflow, github.event_name is "release".
+  # A release gate must never be cancelled by a later run, so cancellation
+  # applies to every other trigger only.
+  cancel-in-progress: ${{ github.event_name != 'release' }}
 
 jobs:
   test:
