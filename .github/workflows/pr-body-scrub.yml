@@ -1,0 +1,64 @@
+# Removes attribution lines (session URLs, "Generated with Claude Code",
+# Co-Authored-By trailers, Claude-Session lines) that a tool appended to a
+# pull request description. It matches whole lines only, so a sentence that
+# merely mentions these phrases is kept. It only edits the PR description.
+# It does not check out code, touch commits, comments, or reviews. It runs on
+# pull_request, only for branches in this repository, because fork tokens
+# are read-only.
+name: PR body scrub
+
+on:
+  pull_request:
+    types: [opened, edited, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  scrub:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const original = context.payload.pull_request.body || "";
+
+            const patterns = [
+              // The footer, with or without markdown emphasis, link, or emoji.
+              /^[\s_*>]*(?:\u{1F916}\s*)?generated (?:with|by) \[?claude code\]?(?:\([^)]*\))?[\s_*.]*$/iu,
+              // A line that is only a session URL.
+              /^\s*<?https:\/\/claude\.ai\/code\/session_\S+>?\s*$/i,
+              /^\s*claude-session:\s*\S+\s*$/i,
+              /^\s*co-authored-by:.*anthropic\.com>?\s*$/i,
+            ];
+            const isAttribution = (line) => patterns.some((p) => p.test(line));
+
+            const lines = original.split("\n");
+            const kept = lines.filter((line) => !isAttribution(line));
+            const removed = lines.length - kept.length;
+            if (removed === 0) {
+              core.info("PR body unchanged.");
+              return;
+            }
+
+            // Drop trailing blank lines, then a trailing horizontal rule
+            // left with nothing after it, then blank lines above that rule.
+            const isBlank = (line) => line.trim() === "";
+            const trimBlank = () => {
+              while (kept.length && isBlank(kept[kept.length - 1])) kept.pop();
+            };
+            trimBlank();
+            if (kept.length && kept[kept.length - 1].trim() === "---") {
+              kept.pop();
+              trimBlank();
+            }
+
+            const cleaned = kept.join("\n");
+            await github.rest.pulls.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.pull_request.number,
+              body: cleaned,
+            });
+            core.info(`Removed ${removed} attribution line(s) from the PR body.`);
