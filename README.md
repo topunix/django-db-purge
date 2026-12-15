@@ -1,7 +1,9 @@
 # django-db-purge
 
 [![PyPI](https://img.shields.io/pypi/v/django-db-purge)](https://pypi.org/project/django-db-purge/)
-[![CI](https://github.com/topunix/django-db-purge/actions/workflows/ci.yml/badge.svg)](https://github.com/topunix/django-db-purge/actions/workflows/ci.yml)
+[![Python versions](https://img.shields.io/pypi/pyversions/django-db-purge)](https://pypi.org/project/django-db-purge/)
+[![Django versions](https://img.shields.io/pypi/djversions/django-db-purge)](https://pypi.org/project/django-db-purge/)
+[![CI](https://github.com/topunix/django-db-purge/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/topunix/django-db-purge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Guarded row deletion for Django, built for AI agents. An MCP server lets an
@@ -44,7 +46,8 @@ The reasoning behind each choice is in
 ## Requirements
 
 - Python 3.10 or newer.
-- Django 4.2 or newer. CI runs against the latest release.
+- Django 5.2 or newer. CI tests Django 5.2, 6.0, and 6.1 on the Python
+  versions each supports.
 - fastmcp 4.x, for the MCP server only.
 
 ## Quickstart
