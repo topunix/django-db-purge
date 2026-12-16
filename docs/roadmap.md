@@ -38,6 +38,19 @@ the attack registry.
    Decided: the measurement is a script that seeds 500,000 expired rows and times the
    command before and after the change, on PostgreSQL. The numbers and the backend go
    in the PR description. The script is committed under benchmarks/.
+   Decided: the benchmark runs a concurrent writer inserting fresh rows into the same
+   table for the whole purge, at a fixed 50 inserts per second. Without it the script
+   measures speed only, and a single DELETE can win on speed.
+   Decided: the script records four numbers per run: total wall time, rows deleted per
+   second, longest single transaction, and writer insert latency (p95 and max).
+   Decided: runs compared are unbatched (current behavior) and batched at 100, 1000, and
+   10000. If 1000 is not the best tradeoff, the DB_PURGE_BATCH_SIZE default is
+   revisited with the maintainer before the PR merges.
+   Decided: the results table is committed in benchmarks/README.md and repeated in the
+   PR body. Numbers are reported, not gated. There is no pass threshold.
+   Rejected: a CI performance gate. Shared runners are too noisy for timing assertions.
+   The script is run by hand on PostgreSQL.
+   Rejected: benchmarking the MCP path. The row cap already bounds it.
    Verify: a test on master asserts db_purge deletes in more than one batch when matches
    exceed the batch size.
 
