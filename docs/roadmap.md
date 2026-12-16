@@ -68,12 +68,58 @@ the attack registry.
    (database table or cache). Behavior across multiple server processes.
    Verify: cap-aggregate-bypass reports blocked in evals/README.md.
 
+5. **host-rendering-limit-docs**: document that the server cannot control how a host
+   displays the preview to the approver.
+   Decided: a human approving a delete sees whatever the MCP host renders. The server
+   binds the token to policy, params, and row-set fingerprint, but it cannot detect a
+   host or model that paraphrases the preview, so the approval is only as good as the
+   paraphrase.
+   Decided: add a bullet to the "Out of scope" section in evals/README.md, and an
+   operator note in the docs recommending clients that display raw tool arguments.
+   Decided: docs only, no behavior change.
+   Verify: evals/README.md on master contains the phrase "host rendering".
+
+6. **elicit-approval**: at execute, ask the human directly through MCP elicitation using
+   a server-authored statement, so the model cannot reword or answer the approval.
+   Decided: the statement is built by the server from policy, params, and matched row
+   count. It is never taken from model input.
+   Decided: opt-in per policy. The existing token flow stays the default and keeps its
+   confirmation gate, dry-run path, and audit log.
+   Decided: the elicitation outcome (accepted, declined, cancelled, unsupported) is
+   written to the audit log.
+   Decided: add adversarial registry cases for the new path.
+   Rejected: relying on tool descriptions to instruct the model to show the preview
+   verbatim. The model can ignore it.
+   Resolve before starting: current elicitation API in the pinned FastMCP version; which
+   major clients support elicitation; behavior when the client does not support it
+   (refuse, or fall back to token flow); name and shape of the per-policy setting;
+   whether a row count threshold can also trigger elicitation for policies that have not
+   opted in.
+   Verify: an elicit-approval case reports blocked in evals/README.md.
+
+7. **out-of-band-approval**: for policies that require it, refuse execute until a human
+   approves the exact request outside the agent channel.
+   Decided: approval happens in Django (admin action or management command) and shows
+   the raw policy, params, row count, and fingerprint.
+   Decided: the approval record is bound to the same params hash and row-set fingerprint
+   as the token, is single-use, and expires.
+   Decided: opt-in per policy, intended for high-risk policies and headless agents.
+   Supports an approver who is a different person than the one driving the agent.
+   Decided: the approval model is excluded from the purge allowlist.
+   Decided: add adversarial registry cases (approval replay, approval for different
+   params, expired approval, self-approval through the agent channel).
+   Depends on: elicit-approval (shares the per-policy approval mode setting and the
+   server-authored statement).
+   Resolve before starting: admin view versus management command versus both; approver
+   permission model; how the agent learns the request is pending and resumes; expiry
+   default; whether this needs a migration in the package and what that means for the
+   version bump.
+   Verify: an out-of-band-approval case reports blocked in evals/README.md.
+
 ## Unscheduled
 - **django-stubs**: add Django type stubs and the mypy plugin so strict mode
   covers model and queryset types. Also removes the `disallow_subclassing_any`
   override in `pyproject.toml`.
-- **mcp-elicitation**: human confirmation through the protocol above a configurable
-  threshold.
 - **anonymize-action**: a second `action` verb. Fits the existing preview, token, and
   fingerprint model nearly unchanged.
 - **audit-model**: DB-backed append-only audit trail. Needs an explicit threat model for
