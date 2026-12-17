@@ -61,6 +61,14 @@ params) and compares a fingerprint of the matched rows against the preview's.
 If the row set has changed, the call is rejected with a distinct error naming
 both row counts, and you need a fresh `preview_purge`.
 
+The clock is frozen at preview. `execute_purge` re-runs the filter with the
+time `preview_purge` used, not the current time, so a row that ages past an
+`age_seconds` cutoff after the preview is not part of the set and does not
+cause a rejection. The time is held by the server with the token and is never
+accepted from the caller. With op `gte`, a deleted row can be older than the
+bound at execute by at most the token lifetime, because the deleted rows are
+exactly the previewed ones.
+
 Two limits apply to that guarantee:
 
 - **In-place modification.** The fingerprint covers primary keys only by
