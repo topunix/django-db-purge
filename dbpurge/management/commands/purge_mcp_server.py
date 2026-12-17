@@ -98,6 +98,9 @@ class _TokenRecord:
     pk_list: tuple[int, ...]
     fingerprint: str
     preview_row_count: int
+    # The clock reading preview passed to build_queryset. Server state only:
+    # execute rebuilds the matched rows with it so age cutoffs do not move.
+    previewed_at: datetime
 
 
 # In-process token store, fine for a single stdio server process where
@@ -392,8 +395,13 @@ def issue_token(
     pk_list: tuple[int, ...],
     fingerprint: str,
     preview_row_count: int,
+    previewed_at: datetime,
 ) -> tuple[str, datetime]:
-    """Issue a fresh confirmation token bound to the policy, params and row set."""
+    """
+    Issue a fresh confirmation token bound to the policy, params and row set.
+
+    previewed_at is the clock reading preview used to build the matched rows.
+    """
     _evict_expired_tokens()
     token = secrets.token_urlsafe(32)
     expires_at = timezone.now() + TOKEN_TTL
@@ -403,6 +411,7 @@ def issue_token(
         pk_list=pk_list,
         fingerprint=fingerprint,
         preview_row_count=preview_row_count,
+        previewed_at=previewed_at,
     )
     return token, expires_at
 
@@ -533,7 +542,9 @@ def preview_purge_candidates(
 
 def _preview_loaded(policy: Policy, validated: dict[str, ParamValue]) -> PurgePreview:
     """Preview body: count, sample and token for an already validated request."""
-    matched = build_queryset(policy, validated, timezone.now())
+    # Read the clock once. Execute rebuilds the rows with this same value.
+    previewed_at = timezone.now()
+    matched = build_queryset(policy, validated, previewed_at)
 
     row_count = matched.count()
     max_rows = effective_max_rows(policy)
@@ -548,7 +559,7 @@ def _preview_loaded(policy: Policy, validated: dict[str, ParamValue]) -> PurgePr
         matched, _fingerprint_fields_for(policy.model), max_rows
     )
     token, expires_at = issue_token(
-        policy.name, validated, pk_list, fingerprint, row_count
+        policy.name, validated, pk_list, fingerprint, row_count, previewed_at
     )
 
     return {
@@ -704,7 +715,9 @@ def _execute_loaded(
     start_time = time.monotonic()
     try:
         with transaction.atomic():
-            matched = build_queryset(policy, validated, timezone.now())
+            # Frozen at preview, so rows that aged past an age cutoff since
+            # then are not matched. Real drift still changes the fingerprint.
+            matched = build_queryset(policy, validated, record.previewed_at)
             if connection.features.has_select_for_update:
                 matched = matched.select_for_update()
 
