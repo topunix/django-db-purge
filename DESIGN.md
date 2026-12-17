@@ -147,6 +147,8 @@ otherwise yet.
 
 ## ADR 3: Row-set fingerprinting
 
+*Amended by ADR 5: execute reuses the clock reading preview took, so the cutoff is no longer recomputed at execute, and the Rejected bullet on freezing the cutoff is reversed.*
+
 *Amended by ADR 4: rows are now taken in primary key order, not `(time_column, pk)` order, and the filter is the policy's conditions rather than a time column and cutoff.*
 
 ### Problem
@@ -491,6 +493,66 @@ is part of the same in-process store described in ADR 2.
 **Equal numbers of different type are different tokens.** `5` and `5.0`
 bind differently, so a client that previews with one and executes with the
 other is rejected and burned. That fails safe.
+
+---
+
+## ADR 5: The cutoff is frozen at preview
+
+### Problem
+
+ADR 3 left the clock to execute: it rebuilt the matched rows with a fresh
+`timezone.now()`. On a table that receives rows continuously, rows age past
+an `age_seconds` cutoff between preview and execute. They join the rebuilt
+set, the fingerprint stops matching, and execute is refused as drift
+although no previewed row changed. The refusal is safe but wrong: the
+caller must preview again, and on a busy table can keep losing the race.
+
+This reverses the ADR 3 rejection of freezing the cutoff at preview time.
+It was rejected then because it narrows the phantom window without closing
+it, and because it shifts what a policy means near the end of the token
+TTL. Neither decides it now. The problem here is false drift refusals, not
+phantoms: delete-by-primary-key plus the fingerprint re-check already
+cover the phantom window, and the TTL effect is the accepted `gte`
+limitation below.
+
+### Chosen
+
+**The token record stores the aware datetime that preview passed to
+`build_queryset`, and execute passes that same value.** Preview reads the
+clock once and uses it for the count, the sample, the snapshot and the
+record. Execute uses the stored value for the lock, the row cap check and
+the fingerprint re-check, so all three see the same filter the human
+approved. A token reinstated after a failed execute keeps its original
+value.
+
+**The stored time is server state.** It is set inside `issue_token` from
+what the preview computed. No tool accepts it, no response carries it, and
+no setting changes.
+
+**Drift detection is otherwise unchanged.** A previewed row that was
+deleted, a row inserted with a timestamp inside the previewed range, a
+previewed row mutated out of the filter, and a changed fingerprint field
+all still refuse with the row set drift error. Deletion is still by the
+stored primary key list.
+
+### Rejected
+
+**Accepting a cutoff or timestamp from the agent.** The caller would then
+choose which rows the filter reaches. The agent supplies bounded params and
+nothing else.
+
+**Dropping the fingerprint re-check and deleting by stored primary keys
+alone.** It would stop refusing a row that was deleted or changed since
+preview, so the approval would no longer describe what happened. The
+re-check stays.
+
+### Accepted limitations
+
+**With op `gte`, a deleted row can be older than the bound at execute.**
+The filter is evaluated at the preview time, so a row that satisfied it
+then may sit outside it by up to the token TTL (5 minutes) when it is
+deleted. This is accepted because the deleted rows are exactly the
+previewed ones.
 
 ---
 

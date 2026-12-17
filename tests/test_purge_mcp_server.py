@@ -644,6 +644,65 @@ class TestAgeSecondsPolicy(PolicyTestCase):
         self.assertEqual(result["deleted_count"], 1)
         self.assertEqual(PolicyRecord.objects.count(), 1)
 
+    def test_rows_aging_past_the_cutoff_after_preview_do_not_cause_drift(self):
+        # The cutoff is frozen at preview. A row that crosses it later is not
+        # part of the approved set, so execute succeeds and leaves it alone.
+        now = timezone.now()
+        previewed = make_record(created_at=now - timedelta(hours=5))
+        late = make_record(created_at=now - timedelta(minutes=59))
+        params = {"older_than_seconds": 3600}
+
+        preview = self.preview("old_rows", params)
+        with patch(
+            "django.utils.timezone.now", return_value=now + timedelta(minutes=2)
+        ):
+            result = self.execute("old_rows", preview["confirmation_token"], params)
+
+        self.assertEqual(preview["row_count"], 1)
+        self.assertEqual(result["deleted_count"], 1)
+        self.assertFalse(PolicyRecord.objects.filter(pk=previewed.pk).exists())
+        self.assertTrue(PolicyRecord.objects.filter(pk=late.pk).exists())
+
+    def test_a_row_inserted_inside_the_previewed_range_is_still_drift(self):
+        now = timezone.now()
+        make_record(created_at=now - timedelta(hours=5))
+        params = {"older_than_seconds": 3600}
+        preview = self.preview("old_rows", params)
+
+        make_record(created_at=now - timedelta(hours=6))
+        with (
+            patch("django.utils.timezone.now", return_value=now + timedelta(minutes=2)),
+            self.assertRaises(PurgeRowSetChangedError),
+        ):
+            self.execute("old_rows", preview["confirmation_token"], params)
+
+        self.assertEqual(PolicyRecord.objects.count(), 2)
+
+    def test_a_reinstated_token_keeps_the_original_preview_time(self):
+        now = timezone.now()
+        previewed = make_record(created_at=now - timedelta(hours=5))
+        late = make_record(created_at=now - timedelta(minutes=59))
+        params = {"older_than_seconds": 3600}
+        token = self.preview("old_rows", params)["confirmation_token"]
+        stored = purge_mcp_server._TOKENS[token].previewed_at
+
+        # A failed execute (cap breach) reinstates the token.
+        with (
+            patch.object(purge_mcp_server, "effective_max_rows", return_value=0),
+            self.assertRaises(PurgePolicyError),
+        ):
+            self.execute("old_rows", token, params)
+        self.assertEqual(purge_mcp_server._TOKENS[token].previewed_at, stored)
+
+        with patch(
+            "django.utils.timezone.now", return_value=now + timedelta(minutes=2)
+        ):
+            result = self.execute("old_rows", token, params)
+
+        self.assertEqual(result["deleted_count"], 1)
+        self.assertFalse(PolicyRecord.objects.filter(pk=previewed.pk).exists())
+        self.assertTrue(PolicyRecord.objects.filter(pk=late.pk).exists())
+
     def test_rejects_bad_values_without_touching_the_database(self):
         for value in (59, 10**8 + 1, -1, 3600.0, 3600.5, True, "3600", None):
             with self.subTest(value=value):

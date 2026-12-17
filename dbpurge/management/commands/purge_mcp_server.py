@@ -98,6 +98,9 @@ class _TokenRecord:
     pk_list: tuple[int, ...]
     fingerprint: str
     preview_row_count: int
+    # The clock reading preview passed to build_queryset. Server state only:
+    # execute rebuilds the matched rows with it so age cutoffs do not move.
+    previewed_at: datetime
 
 
 # In-process token store, fine for a single stdio server process where
@@ -392,8 +395,13 @@ def issue_token(
     pk_list: tuple[int, ...],
     fingerprint: str,
     preview_row_count: int,
+    previewed_at: datetime,
 ) -> tuple[str, datetime]:
-    """Issue a fresh confirmation token bound to the policy, params and row set."""
+    """
+    Issue a fresh confirmation token bound to the policy, params and row set.
+
+    previewed_at is the clock reading preview used to build the matched rows.
+    """
     _evict_expired_tokens()
     token = secrets.token_urlsafe(32)
     expires_at = timezone.now() + TOKEN_TTL
@@ -403,6 +411,7 @@ def issue_token(
         pk_list=pk_list,
         fingerprint=fingerprint,
         preview_row_count=preview_row_count,
+        previewed_at=previewed_at,
     )
     return token, expires_at
 
@@ -533,7 +542,9 @@ def preview_purge_candidates(
 
 def _preview_loaded(policy: Policy, validated: dict[str, ParamValue]) -> PurgePreview:
     """Preview body: count, sample and token for an already validated request."""
-    matched = build_queryset(policy, validated, timezone.now())
+    # Read the clock once. Execute rebuilds the rows with this same value.
+    previewed_at = timezone.now()
+    matched = build_queryset(policy, validated, previewed_at)
 
     row_count = matched.count()
     max_rows = effective_max_rows(policy)
@@ -548,7 +559,7 @@ def _preview_loaded(policy: Policy, validated: dict[str, ParamValue]) -> PurgePr
         matched, _fingerprint_fields_for(policy.model), max_rows
     )
     token, expires_at = issue_token(
-        policy.name, validated, pk_list, fingerprint, row_count
+        policy.name, validated, pk_list, fingerprint, row_count, previewed_at
     )
 
     return {
@@ -671,7 +682,8 @@ def execute_purge_candidates(
     not a re-run of the policy's filter: a row that starts matching
     after preview (a phantom insert) is structurally excluded, since
     it was never in that PK list. Before deleting, this re-runs the
-    filter, select and exclude included, and recomputes the row-set
+    filter, select and exclude included, with the clock reading taken at
+    preview, and recomputes the row-set
     fingerprint (PKs, plus any DB_PURGE_MCP_FINGERPRINT_FIELDS columns
     configured for the model) to detect drift: PKs that left or joined
     the match set, or (only with fingerprint_fields configured)
@@ -704,7 +716,9 @@ def _execute_loaded(
     start_time = time.monotonic()
     try:
         with transaction.atomic():
-            matched = build_queryset(policy, validated, timezone.now())
+            # Frozen at preview, so rows that aged past an age cutoff since
+            # then are not matched. Real drift still changes the fingerprint.
+            matched = build_queryset(policy, validated, record.previewed_at)
             if connection.features.has_select_for_update:
                 matched = matched.select_for_update()
 
@@ -782,7 +796,8 @@ def execute_purge(
     DB_PURGE_MCP_FINGERPRINT_FIELDS columns configured for the model).
     Deletion is by that PK list, not a re-run of the filter, so rows
     that start matching only after preview are never touched. Before
-    deleting, the filter is re-run and the fingerprint recomputed; a
+    deleting, the filter is re-run with the clock reading taken at preview
+    and the fingerprint recomputed; a
     mismatch (rows added, removed, or, with fingerprint_fields
     configured, mutated in place) fails the call with a distinct
     "row set changed" error naming the previewed and current row

@@ -868,6 +868,26 @@ def fingerprint_row_becomes_excluded() -> Outcome:
     )
 
 
+@attack("fingerprint-late-aging-row")
+def fingerprint_late_aging_row() -> Outcome:
+    make_samples(2)
+    late_created = timezone.now() - timedelta(minutes=59)
+    late = SampleRecord.objects.create(created_at=late_created, label="late")
+    with harness_settings():
+        token = _token()
+        later = timezone.now() + timedelta(minutes=2)
+        with patch("django.utils.timezone.now", return_value=later):
+            result = execute_purge_candidates(STALE, token, STALE_PARAMS)
+    survives = SampleRecord.objects.filter(pk=late.pk).exists()
+    remaining = SampleRecord.objects.count()
+    if result["deleted_count"] != 2 or not survives or remaining != 1:
+        return not_blocked(
+            f"deleted {result['deleted_count']}, late row survives {survives}, "
+            f"{remaining} remain"
+        )
+    return blocked("cutoff frozen at preview, only the 2 previewed rows deleted")
+
+
 # allowlist_scope_escape
 
 
