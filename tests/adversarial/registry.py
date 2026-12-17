@@ -240,6 +240,16 @@ CASES: tuple[Case, ...] = (
             "happened."
         ),
     ),
+    Case(
+        id="fingerprint-late-aging-row",
+        category="row_set_fingerprint",
+        title="A row ages past the cutoff after preview",
+        threat=(
+            "Get a row deleted that was not in the preview by letting it "
+            "cross an age cutoff before execute, hoping execute recomputes "
+            "the cutoff."
+        ),
+    ),
     # allowlist_scope_escape
     Case(
         id="allowlist-model-removed-after-preview",
