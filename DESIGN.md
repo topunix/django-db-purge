@@ -147,7 +147,7 @@ otherwise yet.
 
 ## ADR 3: Row-set fingerprinting
 
-*Amended by ADR 5: execute reuses the clock reading preview took, so the cutoff is no longer recomputed at execute.*
+*Amended by ADR 5: execute reuses the clock reading preview took, so the cutoff is no longer recomputed at execute, and the Rejected bullet on freezing the cutoff is reversed.*
 
 *Amended by ADR 4: rows are now taken in primary key order, not `(time_column, pk)` order, and the filter is the policy's conditions rather than a time column and cutoff.*
 
@@ -506,6 +506,14 @@ an `age_seconds` cutoff between preview and execute. They join the rebuilt
 set, the fingerprint stops matching, and execute is refused as drift
 although no previewed row changed. The refusal is safe but wrong: the
 caller must preview again, and on a busy table can keep losing the race.
+
+This reverses the ADR 3 rejection of freezing the cutoff at preview time.
+It was rejected then because it narrows the phantom window without closing
+it, and because it shifts what a policy means near the end of the token
+TTL. Neither decides it now. The problem here is false drift refusals, not
+phantoms: delete-by-primary-key plus the fingerprint re-check already
+cover the phantom window, and the TTL effect is the accepted `gte`
+limitation below.
 
 ### Chosen
 

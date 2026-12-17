@@ -138,3 +138,11 @@ in the token record, never read from tool input; no signature, response, or
 setting change; drift detection otherwise unchanged; the `gte` TTL caveat is
 stated in DESIGN.md; rejected: a cutoff from the agent, and dropping the
 fingerprint re-check.
+
+## Deviations
+
+- The required test uses the policy test harness model (`PolicyRecord`,
+  policy `old_rows`), not `SampleRecord`. The adversarial case covers
+  `SampleRecord`.
+- The tests advance the clock by 2 minutes, not more, because the token TTL
+  is 5 minutes and a larger advance would expire the token.

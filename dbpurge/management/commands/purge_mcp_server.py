@@ -682,7 +682,8 @@ def execute_purge_candidates(
     not a re-run of the policy's filter: a row that starts matching
     after preview (a phantom insert) is structurally excluded, since
     it was never in that PK list. Before deleting, this re-runs the
-    filter, select and exclude included, and recomputes the row-set
+    filter, select and exclude included, with the clock reading taken at
+    preview, and recomputes the row-set
     fingerprint (PKs, plus any DB_PURGE_MCP_FINGERPRINT_FIELDS columns
     configured for the model) to detect drift: PKs that left or joined
     the match set, or (only with fingerprint_fields configured)
@@ -795,7 +796,8 @@ def execute_purge(
     DB_PURGE_MCP_FINGERPRINT_FIELDS columns configured for the model).
     Deletion is by that PK list, not a re-run of the filter, so rows
     that start matching only after preview are never touched. Before
-    deleting, the filter is re-run and the fingerprint recomputed; a
+    deleting, the filter is re-run with the clock reading taken at preview
+    and the fingerprint recomputed; a
     mismatch (rows added, removed, or, with fingerprint_fields
     configured, mutated in place) fails the call with a distinct
     "row set changed" error naming the previewed and current row
