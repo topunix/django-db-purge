@@ -36,3 +36,16 @@ Four settings configure the MCP server. For the shape of a policy, see
   fingerprints cover primary keys only (see
   [Safety handshake](tools.md#safety-handshake)). No model is assumed to have an
   `updated_at` or version column: configure whichever columns matter to you.
+
+## Scheduled purging (`db_purge`)
+
+- **`DB_PURGE_RETENTION_POLICIES`**
+  The age-based policies the `db_purge` command applies. See
+  [Scheduled purging](scheduled-purging.md).
+
+- **`DB_PURGE_BATCH_SIZE`**
+  Maximum rows `db_purge` deletes per transaction. A positive integer,
+  defaulting to `1000`. Any other value (zero, a negative number, a string, a
+  float, a bool, or `None`) raises `CommandError` before any query, including
+  with `--dry-run`. Does not affect the MCP server, which is bounded by
+  `DB_PURGE_MCP_MAX_ROWS`.
