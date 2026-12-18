@@ -13,7 +13,7 @@ with open(os.path.join(BASE_DIR, "README.md")) as f:
 
 setup(
     name="django-db-purge",
-    version="2.1.0",
+    version="2.2.0",
     packages=find_packages(exclude=["tests", "tests.*"]),
     description=(
         "Guarded row deletion for Django: an MCP server for AI agents, plus "
