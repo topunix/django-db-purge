@@ -18,52 +18,11 @@ Shipped items are deleted in the PR that ships them.
 
 ## Sequenced queue
 
-Sequencing: The harness attacks the 2.0 interface. Batched cron deletes follow the release
-and are measured against a real load test before they are changed. retention-holds and
-cascade-preview are parked in Unscheduled. If they return, they add their own sections to
-the attack registry.
+Sequencing: The harness attacks the 2.0 interface. Batched cron deletes have shipped.
+retention-holds and cascade-preview are parked in Unscheduled. If they return, they add
+their own sections to the attack registry.
 
-1. **cron-batched-delete**: the db_purge cron command deletes in bounded batches instead
-   of one count() and one queryset.delete().
-   Decided: measure first. Run it against a large, growing table under load and record
-   the numbers before changing anything, so the change ships with a before and after.
-   Decided: the MCP path is unchanged. It is already bounded by the row cap.
-   Also: the completion log line passes the queryset itself as a format argument, which
-   re-runs the query. Log the count instead.
-   Decided: the setting is DB_PURGE_BATCH_SIZE, a positive integer, default 1000. Any
-   other value raises CommandError before any query.
-   Decided: a batch failure stops the run with CommandError and a non-zero exit.
-   Batches already deleted stay deleted. The error reports how many rows were deleted
-   before the failure.
-   Decided: each batch commits in its own transaction. The run is never wrapped in one
-   outer transaction, so a long purge holds no lock or snapshot longer than one batch.
-   Decided: the age cutoff is computed once per policy at the start of the run and reused
-   for every batch. Rows that age past it during the run wait for the next run.
-   Decided: add a --dry-run flag. It reports the matching row count per policy, deletes
-   nothing, and exits zero. It runs the same validation as a real run.
-   Decided: benchmark numbers are measured, never estimated. If the implementing session
-   cannot run PostgreSQL, it commits the script, leaves the results table marked pending,
-   and opens the PR as a draft for the maintainer to run the benchmark.
-   Decided: the measurement is a script that seeds 500,000 expired rows and times the
-   command before and after the change, on PostgreSQL. The numbers and the backend go
-   in the PR description. The script is committed under benchmarks/.
-   Decided: the benchmark runs a concurrent writer inserting fresh rows into the same
-   table for the whole purge, at a fixed 50 inserts per second. Without it the script
-   measures speed only, and a single DELETE can win on speed.
-   Decided: the script records four numbers per run: total wall time, rows deleted per
-   second, longest single transaction, and writer insert latency (p95 and max).
-   Decided: runs compared are unbatched (current behavior) and batched at 100, 1000, and
-   10000. If 1000 is not the best tradeoff, the DB_PURGE_BATCH_SIZE default is
-   revisited with the maintainer before the PR merges.
-   Decided: the results table is committed in benchmarks/README.md and repeated in the
-   PR body. Numbers are reported, not gated. There is no pass threshold.
-   Rejected: a CI performance gate. Shared runners are too noisy for timing assertions.
-   The script is run by hand on PostgreSQL.
-   Rejected: benchmarking the MCP path. The row cap already bounds it.
-   Verify: a test on master asserts db_purge deletes in more than one batch when matches
-   exceed the batch size.
-
-2. **roadmap-command-ship-cleanup**: make the /roadmap command delete the shipped
+1. **roadmap-command-ship-cleanup**: make the /roadmap command delete the shipped
    roadmap entry and its task spec on the branch, inside the PR that ships the work.
    Decided: Both deletions happen in the shipping PR, not after merge. The command's
    report drops the "Roadmap entries to delete once merged" section and instead
@@ -76,7 +35,7 @@ the attack registry.
    roadmap entry and docs/tasks/<slug>.md on the branch, and contains no "delete once
    merged" wording.
 
-3. **audit-log-truncation**: cap the logged size of tool arguments so oversized inputs
+2. **audit-log-truncation**: cap the logged size of tool arguments so oversized inputs
    cannot bloat the audit log.
    Decided: Threshold is 4096 characters. Past it, log the first 4096 characters, the
    original length, and a sha256 of the full value.
@@ -84,13 +43,13 @@ the attack registry.
    rejected ones.
    Verify: injection-oversized-string reports blocked in evals/README.md.
 
-4. **deletion-budget**: enforce a rolling-window deletion budget per policy so repeated
+3. **deletion-budget**: enforce a rolling-window deletion budget per policy so repeated
    preview and execute cycles cannot exceed the row cap in aggregate.
    Resolve before starting: Window length and default budget. Where budget state lives
    (database table or cache). Behavior across multiple server processes.
    Verify: cap-aggregate-bypass reports blocked in evals/README.md.
 
-5. **host-rendering-limit-docs**: document that the server cannot control how a host
+4. **host-rendering-limit-docs**: document that the server cannot control how a host
    displays the preview to the approver.
    Decided: a human approving a delete sees whatever the MCP host renders. The server
    binds the token to policy, params, and row-set fingerprint, but it cannot detect a
@@ -101,7 +60,7 @@ the attack registry.
    Decided: docs only, no behavior change.
    Verify: evals/README.md on master contains the phrase "host rendering".
 
-6. **elicit-approval**: at execute, ask the human directly through MCP elicitation using
+5. **elicit-approval**: at execute, ask the human directly through MCP elicitation using
    a server-authored statement, so the model cannot reword or answer the approval.
    Decided: the statement is built by the server from policy, params, and matched row
    count. It is never taken from model input.
@@ -119,7 +78,7 @@ the attack registry.
    opted in.
    Verify: an elicit-approval case reports blocked in evals/README.md.
 
-7. **out-of-band-approval**: for policies that require it, refuse execute until a human
+6. **out-of-band-approval**: for policies that require it, refuse execute until a human
    approves the exact request outside the agent channel.
    Decided: approval happens in Django (admin action or management command) and shows
    the raw policy, params, row count, and fingerprint.
