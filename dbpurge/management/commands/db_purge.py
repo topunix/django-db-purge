@@ -1,12 +1,13 @@
 import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.apps import apps
 from django.conf import settings
 from django.core.management import CommandError
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandParser
+from django.db import transaction
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -14,6 +15,9 @@ logger = logging.getLogger(__name__)
 # This is a placeholder value for the retention period in seconds.
 # Users must replace this value with their desired retention period.
 TIME_IN_SECS = 30 * 24 * 60 * 60  # 30 days in seconds
+
+# Rows deleted per transaction when DB_PURGE_BATCH_SIZE is not set.
+DEFAULT_BATCH_SIZE = 1000
 
 # Used only when DB_PURGE_RETENTION_POLICIES is not set in Django settings.
 DEFAULT_RETENTION_POLICIES = [
@@ -30,22 +34,55 @@ DEFAULT_RETENTION_POLICIES = [
 class Command(BaseCommand):
     help = "Delete expired database records based on the retention policy"
 
+    def add_arguments(self, parser: CommandParser) -> None:
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Validate and report the matching row count per policy, "
+            "but delete nothing.",
+        )
+
     def handle(self, *args: Any, **options: Any) -> None:
-        total_deleted_records = 0
+        dry_run: bool = options.get("dry_run", False)
+        batch_size = self.get_batch_size()
+        total_records = 0
         retention_policies = getattr(
             settings, "DB_PURGE_RETENTION_POLICIES", DEFAULT_RETENTION_POLICIES
         )
 
         for policy in retention_policies:
             self.validate_policy(policy)
-            deleted_records = self.delete_expired_records(**policy)
-            total_deleted_records += deleted_records
+            if dry_run:
+                matching = self.count_expired_records(**policy)
+                self.stdout.write(
+                    f"Dry run: {matching} {policy['app_name']}."
+                    f"{policy['model_name']} records match, none deleted"
+                )
+                total_records += matching
+            else:
+                total_records += self.delete_expired_records(
+                    **policy, batch_size=batch_size
+                )
 
-        self.stdout.write(
-            self.style.SUCCESS(
-                f"Total number of deleted records: {total_deleted_records}"
+        if dry_run:
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Total number of records that would be deleted: {total_records}"
+                )
             )
-        )
+        else:
+            self.stdout.write(
+                self.style.SUCCESS(f"Total number of deleted records: {total_records}")
+            )
+
+    def get_batch_size(self) -> int:
+        """Return DB_PURGE_BATCH_SIZE, which must be a positive int (not bool)."""
+        batch_size = getattr(settings, "DB_PURGE_BATCH_SIZE", DEFAULT_BATCH_SIZE)
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int):
+            raise CommandError("DB_PURGE_BATCH_SIZE must be a positive integer.")
+        if batch_size <= 0:
+            raise CommandError("DB_PURGE_BATCH_SIZE must be a positive integer.")
+        return batch_size
 
     def validate_policy(self, policy: dict[str, Any]) -> None:
         app_name = policy.get("app_name")
@@ -75,13 +112,54 @@ class Command(BaseCommand):
         ):
             raise CommandError("data_retention_num_seconds must be a positive integer.")
 
-    def delete_expired_records(
+    @staticmethod
+    def _expired_queryset(
+        model: Any, time_based_column_name: str, cutoff: datetime
+    ) -> Any:
+        return model.objects.filter(**{f"{time_based_column_name}__lte": cutoff})
+
+    @staticmethod
+    def _cutoff(data_retention_num_seconds: int) -> datetime:
+        cutoff: datetime = timezone.now() - timedelta(
+            seconds=data_retention_num_seconds
+        )
+        return cutoff
+
+    def count_expired_records(
         self,
         app_name: str,
         model_name: str,
         time_based_column_name: str,
         data_retention_num_seconds: int,
     ) -> int:
+        """Count rows past retention without deleting anything (for --dry-run)."""
+        model = apps.get_model(app_label=app_name, model_name=model_name)
+        cutoff = self._cutoff(data_retention_num_seconds)
+        count: int = self._expired_queryset(
+            model, time_based_column_name, cutoff
+        ).count()
+        return count
+
+    def _delete_batch(self, model: Any, pks: list[Any]) -> None:
+        """Delete one batch in its own transaction, so it commits on its own."""
+        with transaction.atomic():
+            model.objects.filter(pk__in=pks).delete()
+
+    def delete_expired_records(
+        self,
+        app_name: str,
+        model_name: str,
+        time_based_column_name: str,
+        data_retention_num_seconds: int,
+        batch_size: int = DEFAULT_BATCH_SIZE,
+    ) -> int:
+        """Delete expired rows in batches of at most batch_size.
+
+        The age cutoff is computed once, so rows that age past it during the
+        run wait for the next run. Each batch commits separately. If a batch
+        fails, earlier batches stay deleted and CommandError reports how many
+        rows were deleted before the failure.
+        """
         logger.info(
             "Checking for %s %s DB records to delete which are "
             "beyond retention period...",
@@ -90,27 +168,54 @@ class Command(BaseCommand):
         )
         model = apps.get_model(app_label=app_name, model_name=model_name)
         start_time = time.time()
-        min_age_records_to_delete = timezone.now() - timedelta(
-            seconds=data_retention_num_seconds
-        )
+        min_age_records_to_delete = self._cutoff(data_retention_num_seconds)
         logger.info(
-            "Executing delete query on %s %s records older than %s...",
+            "Executing delete query on %s %s records older than %s in batches of %s...",
             app_name,
             model_name,
             min_age_records_to_delete,
+            batch_size,
         )
-        expired_records = model.objects.filter(
-            **{f"{time_based_column_name}__lte": min_age_records_to_delete}
-        )
-        deleted_count: int = expired_records.count()
-        expired_records.delete()
+        deleted_count = 0
+        batches = 0
+        while True:
+            batch_number = batches + 1
+            try:
+                pks = list(
+                    self._expired_queryset(
+                        model, time_based_column_name, min_age_records_to_delete
+                    )
+                    .order_by("pk")
+                    .values_list("pk", flat=True)[:batch_size]
+                )
+                if not pks:
+                    break
+                self._delete_batch(model, pks)
+            except Exception as exc:
+                logger.error(
+                    "Batch %s of %s %s purge failed after deleting %s records",
+                    batch_number,
+                    app_name,
+                    model_name,
+                    deleted_count,
+                )
+                raise CommandError(
+                    f"Purge of {app_name}.{model_name} failed on batch "
+                    f"{batch_number} after deleting {deleted_count} records: {exc}"
+                ) from exc
+            deleted_count += len(pks)
+            batches += 1
+            if len(pks) < batch_size:
+                break
         took = time.time() - start_time
         logger.info(
             "Done deleting %s %s DB records to delete which are "
-            "beyond retention period. Took %s secs. Result: %s",
+            "beyond retention period. Took %s secs. Deleted %s records "
+            "in %s batches.",
             app_name,
             model_name,
             took,
-            expired_records,
+            deleted_count,
+            batches,
         )
         return deleted_count
