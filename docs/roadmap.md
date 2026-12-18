@@ -35,6 +35,15 @@ the attack registry.
    Decided: a batch failure stops the run with CommandError and a non-zero exit.
    Batches already deleted stay deleted. The error reports how many rows were deleted
    before the failure.
+   Decided: each batch commits in its own transaction. The run is never wrapped in one
+   outer transaction, so a long purge holds no lock or snapshot longer than one batch.
+   Decided: the age cutoff is computed once per policy at the start of the run and reused
+   for every batch. Rows that age past it during the run wait for the next run.
+   Decided: add a --dry-run flag. It reports the matching row count per policy, deletes
+   nothing, and exits zero. It runs the same validation as a real run.
+   Decided: benchmark numbers are measured, never estimated. If the implementing session
+   cannot run PostgreSQL, it commits the script, leaves the results table marked pending,
+   and opens the PR as a draft for the maintainer to run the benchmark.
    Decided: the measurement is a script that seeds 500,000 expired rows and times the
    command before and after the change, on PostgreSQL. The numbers and the backend go
    in the PR description. The script is committed under benchmarks/.
