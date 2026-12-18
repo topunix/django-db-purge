@@ -38,7 +38,8 @@ findings that are still open.
 3. `execute_purge` deletes those rows by primary key, and only with that
    token and the same params.
 4. If the matching rows changed after the preview, the execute is refused and
-   a new preview is needed.
+   a new preview is needed. Age cutoffs are fixed at the preview, so rows that
+   only grow older in the meantime do not count as a change.
 
 The reasoning behind each choice is in
 [DESIGN.md](https://github.com/topunix/django-db-purge/blob/master/DESIGN.md).
@@ -222,6 +223,7 @@ now picks a named policy and no longer names a model or a column, and
 - [Call log and OpenTelemetry spans](https://github.com/topunix/django-db-purge/blob/master/docs/observability.md)
 - [Hosts, the Inspector, and the demo database](https://github.com/topunix/django-db-purge/blob/master/docs/hosts.md)
 - [Scheduled purging](https://github.com/topunix/django-db-purge/blob/master/docs/scheduled-purging.md)
+- [Batched purge benchmark](https://github.com/topunix/django-db-purge/blob/master/benchmarks/README.md)
 - [Upgrading from 1.x](https://github.com/topunix/django-db-purge/blob/master/docs/upgrading.md)
 - [Design decisions](https://github.com/topunix/django-db-purge/blob/master/DESIGN.md)
 - [Adversarial evaluation](https://github.com/topunix/django-db-purge/blob/master/evals/README.md)
