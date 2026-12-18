@@ -47,6 +47,8 @@ snapshot is held longer than one batch.
 - **Fixed cutoff.** The age cutoff is computed once per policy at the start of
   the run and reused for every batch. Rows that age past it during the run wait
   for the next run.
+- **Rows that stop matching are kept.** Each batch repeats the cutoff condition
+  when it deletes, so a row whose time column is updated mid-run is kept.
 - **Partial progress on failure.** If a batch fails, the run stops with a
   non-zero exit and a `CommandError` that reports how many rows were deleted
   before the failure. Earlier batches stay deleted, and the failed batch is

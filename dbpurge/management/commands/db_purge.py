@@ -140,10 +140,27 @@ class Command(BaseCommand):
         ).count()
         return count
 
-    def _delete_batch(self, model: Any, pks: list[Any]) -> None:
-        """Delete one batch in its own transaction, so it commits on its own."""
+    def _delete_batch(
+        self,
+        model: Any,
+        pks: list[Any],
+        time_based_column_name: str,
+        cutoff: datetime,
+    ) -> int:
+        """Delete one batch in its own transaction and return the rows deleted.
+
+        The delete repeats the cutoff condition the select used, so a row whose
+        time column was updated after the select no longer matches and is kept.
+        The count comes from the delete itself, not from len(pks).
+        """
         with transaction.atomic():
-            model.objects.filter(pk__in=pks).delete()
+            _, per_model = (
+                self._expired_queryset(model, time_based_column_name, cutoff)
+                .filter(pk__in=pks)
+                .delete()
+            )
+        deleted: int = per_model.get(model._meta.label, 0)
+        return deleted
 
     def delete_expired_records(
         self,
@@ -156,7 +173,9 @@ class Command(BaseCommand):
         """Delete expired rows in batches of at most batch_size.
 
         The age cutoff is computed once, so rows that age past it during the
-        run wait for the next run. Each batch commits separately. If a batch
+        run wait for the next run. A row that stops matching mid-run (its time
+        column is updated after it was selected) is kept. Each batch commits
+        separately. If a batch
         fails, earlier batches stay deleted and CommandError reports how many
         rows were deleted before the failure.
         """
@@ -190,7 +209,9 @@ class Command(BaseCommand):
                 )
                 if not pks:
                     break
-                self._delete_batch(model, pks)
+                batch_deleted = self._delete_batch(
+                    model, pks, time_based_column_name, min_age_records_to_delete
+                )
             except Exception as exc:
                 logger.error(
                     "Batch %s of %s %s purge failed after deleting %s records",
@@ -203,8 +224,10 @@ class Command(BaseCommand):
                     f"Purge of {app_name}.{model_name} failed on batch "
                     f"{batch_number} after deleting {deleted_count} records: {exc}"
                 ) from exc
-            deleted_count += len(pks)
+            deleted_count += batch_deleted
             batches += 1
+            # Decided on rows selected, not rows deleted, so a skipped row
+            # cannot make a full batch look like the last one.
             if len(pks) < batch_size:
                 break
         took = time.time() - start_time

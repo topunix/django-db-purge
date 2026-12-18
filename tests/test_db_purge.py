@@ -161,9 +161,10 @@ class TestBatchedDeletion(TestCase):
         clock = {"now": start}
         real_delete_batch = Command._delete_batch
 
-        def delete_batch_then_advance_clock(self, model, pks):
-            real_delete_batch(self, model, pks)
+        def delete_batch_then_advance_clock(self, *args):
+            deleted = real_delete_batch(self, *args)
             clock["now"] = start + timedelta(days=1)
+            return deleted
 
         with (
             patch(f"{COMMAND}.timezone.now", side_effect=lambda: clock["now"]) as now,
@@ -176,6 +177,48 @@ class TestBatchedDeletion(TestCase):
             list(SampleRecord.objects.values_list("label", flat=True)), ["late"]
         )
 
+    @override_settings(DB_PURGE_BATCH_SIZE=10)
+    def test_row_that_stops_matching_mid_run_is_kept(self):
+        make_records(expired=10)
+        victim = SampleRecord.objects.order_by("pk").first()
+        real_delete_batch = Command._delete_batch
+
+        def refresh_victim_then_delete(self, *args):
+            # The row was selected as expired; now it is touched before the delete.
+            SampleRecord.objects.filter(pk=victim.pk).update(created_at=timezone.now())
+            return real_delete_batch(self, *args)
+
+        with patch.object(Command, "_delete_batch", refresh_victim_then_delete):
+            output = run_command()
+
+        self.assertEqual(
+            list(SampleRecord.objects.values_list("pk", flat=True)), [victim.pk]
+        )
+        self.assertIn("Total number of deleted records: 9", output)
+
+    @override_settings(DB_PURGE_BATCH_SIZE=10)
+    def test_skipped_row_does_not_end_the_run_early(self):
+        make_records(expired=25)
+        victim = SampleRecord.objects.order_by("pk").first()
+        real_delete_batch = Command._delete_batch
+        touched = []
+
+        def refresh_victim_in_first_batch(self, *args):
+            if not touched:
+                touched.append(1)
+                SampleRecord.objects.filter(pk=victim.pk).update(
+                    created_at=timezone.now()
+                )
+            return real_delete_batch(self, *args)
+
+        with patch.object(Command, "_delete_batch", refresh_victim_in_first_batch):
+            output = run_command()
+
+        self.assertEqual(
+            list(SampleRecord.objects.values_list("pk", flat=True)), [victim.pk]
+        )
+        self.assertIn("Total number of deleted records: 24", output)
+
 
 @override_settings(DB_PURGE_RETENTION_POLICIES=[POLICY])
 class TestBatchFailure(TransactionTestCase):
@@ -185,11 +228,11 @@ class TestBatchFailure(TransactionTestCase):
         real_delete_batch = Command._delete_batch
         calls = []
 
-        def fail_on_third_batch(self, model, pks):
+        def fail_on_third_batch(self, model, pks, *args):
             calls.append(len(pks))
             if len(calls) == 3:
                 raise RuntimeError("boom")
-            real_delete_batch(self, model, pks)
+            return real_delete_batch(self, model, pks, *args)
 
         with (
             patch.object(Command, "_delete_batch", fail_on_third_batch),
