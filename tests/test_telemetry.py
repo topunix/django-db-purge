@@ -1,12 +1,14 @@
 from datetime import timedelta
+from io import StringIO
 from unittest import skipIf
 from unittest.mock import patch
 
+from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from dbpurge import telemetry
-from dbpurge.management.commands import purge_mcp_server
+from dbpurge.management.commands import db_purge, purge_mcp_server
 from tests.models import SampleRecord
 
 try:
@@ -25,6 +27,37 @@ skip_without_otel = skipIf(trace is None, "opentelemetry-sdk is not installed")
 POLICY = "stale_samples"
 PARAMS = {"older_than_seconds": 3600}
 ALLOWED_ATTRIBUTES = {"dbpurge.policy_name", "dbpurge.outcome", "dbpurge.row_count"}
+
+# The db_purge cron spans have their own attribute set. The MCP tool span
+# allowlist above is deliberately not widened to include these.
+CRON_PARENT_ATTRIBUTES = {
+    "dbpurge.dry_run",
+    "dbpurge.policies_run",
+    "dbpurge.row_count",
+    "dbpurge.error_type",
+}
+CRON_POLICY_ATTRIBUTES = {
+    "dbpurge.model_label",
+    "dbpurge.row_count",
+    "dbpurge.batch_count",
+    "dbpurge.batch_size",
+    "dbpurge.dry_run",
+    "dbpurge.error_type",
+}
+CRON_POLICIES = [
+    {
+        "app_name": "tests",
+        "model_name": "SampleRecord",
+        "time_based_column_name": "created_at",
+        "data_retention_num_seconds": 3600,
+    },
+    {
+        "app_name": "tests",
+        "model_name": "PolicyRecord",
+        "time_based_column_name": "created_at",
+        "data_retention_num_seconds": 3600,
+    },
+]
 
 EXPORTER = None
 if trace is not None:
@@ -181,6 +214,147 @@ class TestToolSpans(TestCase):
             for text in texts:
                 self.assertNotIn("3600123", text)
                 self.assertNotIn(token, text)
+
+
+@skip_without_otel
+@override_settings(DB_PURGE_RETENTION_POLICIES=CRON_POLICIES, DB_PURGE_BATCH_SIZE=2)
+class TestCronSpans(TestCase):
+    def setUp(self):
+        EXPORTER.clear()
+        self.addCleanup(EXPORTER.clear)
+
+    def run_command(self, *args):
+        call_command("db_purge", *args, stdout=StringIO())
+
+    def spans(self):
+        """Return (parent, [children]) and check the allowed attribute sets."""
+        spans = EXPORTER.get_finished_spans()
+        parents = [s for s in spans if s.name == "dbpurge.db_purge"]
+        children = [s for s in spans if s.name == "dbpurge.db_purge.policy"]
+        self.assertEqual(len(parents), 1)
+        self.assertEqual(len(spans), 1 + len(children))
+        self.assertLessEqual(set(parents[0].attributes), CRON_PARENT_ATTRIBUTES)
+        for child in children:
+            self.assertLessEqual(set(child.attributes), CRON_POLICY_ATTRIBUTES)
+            self.assertEqual(child.parent.span_id, parents[0].context.span_id)
+        return parents[0], children
+
+    def test_run_emits_parent_and_one_child_per_policy_not_per_batch(self):
+        make_old_records(5)
+
+        self.run_command()
+
+        parent, children = self.spans()
+        self.assertEqual(len(children), 2)  # 3 batches ran, still one span
+        self.assertEqual(
+            dict(parent.attributes),
+            {
+                "dbpurge.dry_run": False,
+                "dbpurge.policies_run": 2,
+                "dbpurge.row_count": 5,
+            },
+        )
+        self.assertEqual(
+            dict(children[0].attributes),
+            {
+                "dbpurge.model_label": "tests.SampleRecord",
+                "dbpurge.batch_size": 2,
+                "dbpurge.dry_run": False,
+                "dbpurge.row_count": 5,
+                "dbpurge.batch_count": 3,
+            },
+        )
+        self.assertEqual(
+            children[1].attributes["dbpurge.model_label"], "tests.PolicyRecord"
+        )
+        self.assertEqual(children[1].attributes["dbpurge.row_count"], 0)
+        self.assertEqual(children[1].attributes["dbpurge.batch_count"], 0)
+        self.assertNotEqual(parent.status.status_code, StatusCode.ERROR)
+
+    def test_dry_run_reports_would_be_rows_and_no_batch_count(self):
+        make_old_records(5)
+
+        self.run_command("--dry-run")
+
+        parent, children = self.spans()
+        self.assertEqual(SampleRecord.objects.count(), 5)
+        self.assertEqual(
+            dict(parent.attributes),
+            {
+                "dbpurge.dry_run": True,
+                "dbpurge.policies_run": 2,
+                "dbpurge.row_count": 5,
+            },
+        )
+        self.assertEqual(children[0].attributes["dbpurge.row_count"], 5)
+        self.assertTrue(children[0].attributes["dbpurge.dry_run"])
+        for child in children:
+            self.assertNotIn("dbpurge.batch_count", child.attributes)
+
+    def test_failing_policy_sets_error_type_only_and_reraises(self):
+        make_old_records(5)
+        with (
+            patch.object(
+                db_purge.Command,
+                "_delete_batch",
+                side_effect=RuntimeError("secret-sql"),
+            ),
+            self.assertLogs("dbpurge.management.commands.db_purge", "ERROR"),
+            self.assertRaises(CommandError),
+        ):
+            self.run_command()
+
+        parent, children = self.spans()
+        self.assertEqual(len(children), 1)
+        for span in (parent, children[0]):
+            self.assertEqual(span.status.status_code, StatusCode.ERROR)
+            self.assertIsNone(span.status.description)
+            self.assertEqual(span.events, ())
+            self.assertEqual(span.attributes["dbpurge.error_type"], "CommandError")
+            self.assertNotIn("secret-sql", str(dict(span.attributes)))
+        self.assertEqual(children[0].attributes["dbpurge.row_count"], 0)
+        self.assertEqual(children[0].attributes["dbpurge.batch_count"], 0)
+        self.assertEqual(parent.attributes["dbpurge.policies_run"], 0)
+
+    def test_invalid_batch_size_is_an_error_on_the_parent_span(self):
+        with (
+            override_settings(DB_PURGE_BATCH_SIZE=0),
+            self.assertRaises(CommandError),
+        ):
+            self.run_command()
+
+        parent, children = self.spans()
+        self.assertEqual(children, [])
+        self.assertEqual(parent.status.status_code, StatusCode.ERROR)
+
+
+@override_settings(DB_PURGE_RETENTION_POLICIES=CRON_POLICIES, DB_PURGE_BATCH_SIZE=2)
+class TestCronWithoutOpenTelemetry(TestCase):
+    """Runs on every CI leg: the API is simulated as absent."""
+
+    def test_command_output_and_deletes_are_unchanged(self):
+        make_old_records(5)
+        out = StringIO()
+        with patch.object(telemetry, "_trace", None):
+            call_command("db_purge", "--dry-run", stdout=out)
+            self.assertEqual(SampleRecord.objects.count(), 5)
+            call_command("db_purge", stdout=out)
+
+        self.assertEqual(SampleRecord.objects.count(), 0)
+        self.assertIn(
+            "Total number of records that would be deleted: 5", out.getvalue()
+        )
+        self.assertIn("Total number of deleted records: 5", out.getvalue())
+
+    def test_failure_still_raises_command_error(self):
+        make_old_records(1)
+        with (
+            patch.object(telemetry, "_trace", None),
+            patch.object(db_purge.Command, "_delete_batch", side_effect=ValueError),
+            self.assertLogs("dbpurge.management.commands.db_purge", "ERROR"),
+            self.assertRaises(CommandError),
+        ):
+            call_command("db_purge", stdout=StringIO())
 
 
 class TestWithoutOpenTelemetry(TestCase):
