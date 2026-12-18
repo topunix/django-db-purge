@@ -131,3 +131,16 @@ In `tests/test_db_purge.py`, using the existing toy model:
 
 `cron-batched-delete` (roadmap item 1). Per the command, docs/roadmap.md is not
 edited here; the maintainer removes the entry after merge.
+
+## Deviations
+
+- Two existing mock-based tests (`test_expired_records_deletion` and
+  `test_expired_records_deletion_no_expired`) asserted the old `count()` return
+  through a mocked queryset. They were replaced by the database-backed tests in
+  `tests/test_db_purge.py`, since the deletion no longer goes through `count()`.
+- The spec's own em dash grep prints 1, not 0, because the spec file quotes the
+  `'—'` character inside that command. No other added line contains one.
+- Each benchmark run is repeated 3 times and the table reports medians (worst
+  value for writer max), to damp noise. The spec did not ask for repeats.
+- The benchmark creates an index on the time column, as a real table would.
+  `psycopg` is needed to run it but is not added as a project dependency.

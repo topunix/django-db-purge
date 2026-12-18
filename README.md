@@ -185,7 +185,8 @@ each with a severity and a proposed fix.
 The `db_purge` command deletes rows older than a retention period, for use
 from cron. It is separate from the MCP server and has none of its
 guardrails: no preview, no row cap, and no confirmation. Each run deletes
-every matching row.
+every matching row, in batches of `DB_PURGE_BATCH_SIZE` (default 1000), each
+batch in its own transaction. `--dry-run` reports counts without deleting.
 
 ```python
 # settings.py
