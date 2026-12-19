@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.3.0 (2026-12-19)
+
 ### Added
 
 - OpenTelemetry spans for the `db_purge` cron command: a parent span
