@@ -10,6 +10,8 @@ from django.core.management.base import BaseCommand, CommandParser
 from django.db import transaction
 from django.utils import timezone
 
+from dbpurge import telemetry
+
 logger = logging.getLogger(__name__)
 
 # This is a placeholder value for the retention period in seconds.
@@ -44,25 +46,50 @@ class Command(BaseCommand):
 
     def handle(self, *args: Any, **options: Any) -> None:
         dry_run: bool = options.get("dry_run", False)
+        with telemetry.cron_span("dbpurge.db_purge", {"dbpurge.dry_run": dry_run}):
+            self._run(dry_run)
+
+    def _run(self, dry_run: bool) -> None:
         batch_size = self.get_batch_size()
         total_records = 0
+        policies_run = 0
         retention_policies = getattr(
             settings, "DB_PURGE_RETENTION_POLICIES", DEFAULT_RETENTION_POLICIES
         )
 
-        for policy in retention_policies:
-            self.validate_policy(policy)
-            if dry_run:
-                matching = self.count_expired_records(**policy)
-                self.stdout.write(
-                    f"Dry run: {matching} {policy['app_name']}."
-                    f"{policy['model_name']} records match, none deleted"
-                )
-                total_records += matching
-            else:
-                total_records += self.delete_expired_records(
-                    **policy, batch_size=batch_size
-                )
+        try:
+            for policy in retention_policies:
+                self.validate_policy(policy)
+                model_label = f"{policy['app_name']}.{policy['model_name']}"
+                span_attributes: dict[str, str | bool | int] = {
+                    "dbpurge.model_label": model_label,
+                    "dbpurge.batch_size": batch_size,
+                    "dbpurge.dry_run": dry_run,
+                }
+                with telemetry.cron_span("dbpurge.db_purge.policy", span_attributes):
+                    if dry_run:
+                        matching = self.count_expired_records(**policy)
+                        self.stdout.write(
+                            f"Dry run: {matching} {policy['app_name']}."
+                            f"{policy['model_name']} records match, none deleted"
+                        )
+                        deleted = matching
+                    else:
+                        deleted = self.delete_expired_records(
+                            **policy, batch_size=batch_size
+                        )
+                    telemetry.set_span_attributes({"dbpurge.row_count": deleted})
+                total_records += deleted
+                policies_run += 1
+        finally:
+            # Totals are set even when a policy fails, so the parent span shows
+            # how far the run got.
+            telemetry.set_span_attributes(
+                {
+                    "dbpurge.policies_run": policies_run,
+                    "dbpurge.row_count": total_records,
+                }
+            )
 
         if dry_run:
             self.stdout.write(
@@ -220,6 +247,9 @@ class Command(BaseCommand):
                     model_name,
                     deleted_count,
                 )
+                telemetry.set_span_attributes(
+                    {"dbpurge.row_count": deleted_count, "dbpurge.batch_count": batches}
+                )
                 raise CommandError(
                     f"Purge of {app_name}.{model_name} failed on batch "
                     f"{batch_number} after deleting {deleted_count} records: {exc}"
@@ -230,6 +260,7 @@ class Command(BaseCommand):
             # cannot make a full batch look like the last one.
             if len(pks) < batch_size:
                 break
+        telemetry.set_span_attributes({"dbpurge.batch_count": batches})
         took = time.time() - start_time
         logger.info(
             "Done deleting %s %s DB records to delete which are "

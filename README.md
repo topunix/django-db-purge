@@ -220,7 +220,7 @@ now picks a named policy and no longer names a model or a column, and
 - [Defining policies](https://github.com/topunix/django-db-purge/blob/master/docs/policies.md)
 - [Tools and the safety handshake](https://github.com/topunix/django-db-purge/blob/master/docs/tools.md)
 - [Settings reference](https://github.com/topunix/django-db-purge/blob/master/docs/settings.md)
-- [Call log and OpenTelemetry spans](https://github.com/topunix/django-db-purge/blob/master/docs/observability.md)
+- [Call log and OpenTelemetry spans (MCP tools and the db_purge cron command)](https://github.com/topunix/django-db-purge/blob/master/docs/observability.md)
 - [Hosts, the Inspector, and the demo database](https://github.com/topunix/django-db-purge/blob/master/docs/hosts.md)
 - [Scheduled purging](https://github.com/topunix/django-db-purge/blob/master/docs/scheduled-purging.md)
 - [Batched purge benchmark](https://github.com/topunix/django-db-purge/blob/master/benchmarks/README.md)
