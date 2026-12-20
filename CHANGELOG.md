@@ -11,6 +11,10 @@
   are not exactly `app_name`, `model_name`, `time_based_column_name` and
   `data_retention_num_seconds`, with a `CommandError`. Previously a missing or
   extra key could raise a `TypeError` after validation had passed.
+- `db_purge` now refuses a retention policy whose time column is not a
+  `DateField` or `DateTimeField`, with a `CommandError`. Previously any column
+  type was accepted and compared with the cutoff, so a text column could match
+  rows that were not expired.
 
 ## 2.3.1 (2026-12-20)
 

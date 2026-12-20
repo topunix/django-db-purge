@@ -9,6 +9,7 @@ from django.core.exceptions import FieldDoesNotExist
 from django.core.management import CommandError
 from django.core.management.base import BaseCommand, CommandParser
 from django.db import transaction
+from django.db.models import DateField
 from django.utils import timezone
 
 from dbpurge import telemetry
@@ -148,12 +149,21 @@ class Command(BaseCommand):
 
         # Check if time_based_column_name exists in the model's fields
         try:
-            model._meta.get_field(time_based_column_name)
+            field = model._meta.get_field(time_based_column_name)
         except FieldDoesNotExist as exc:
             raise CommandError(
                 f"Time-based column '{time_based_column_name}' does not exist "
                 f"in model '{model_name}'."
             ) from exc
+
+        # DateTimeField subclasses DateField. Any other column type would be
+        # compared with the cutoff as text or as a number, which can match rows
+        # that are not expired.
+        if not isinstance(field, DateField):
+            raise CommandError(
+                f"Time-based column '{time_based_column_name}' on model "
+                f"'{model_name}' must be a DateField or DateTimeField."
+            )
 
         # Check if data_retention_num_seconds is a positive integer
         # bool is an int subclass, so True would otherwise mean "1 second".

@@ -352,6 +352,40 @@ class TestPolicyValidation(TestCase):
                     run_command(*args)
                 self.assertEqual(SampleRecord.objects.count(), 3)
 
+    def test_non_date_time_column_raises_command_error_and_deletes_nothing(self):
+        # "0000" sorts below any ISO timestamp, so a text comparison against the
+        # cutoff would match this row if the column type were not checked.
+        SampleRecord.objects.create(created_at=timezone.now(), label="0000")
+        bad = dict(POLICY, time_based_column_name="label")
+        for args in ([], ["--dry-run"]):
+            with self.subTest(args=args):
+                with (
+                    override_settings(DB_PURGE_RETENTION_POLICIES=[bad]),
+                    self.assertRaisesMessage(
+                        CommandError, "must be a DateField or DateTimeField."
+                    ),
+                ):
+                    run_command(*args)
+                self.assertEqual(SampleRecord.objects.count(), 1)
+
+    def test_non_date_time_column_after_a_valid_policy_deletes_nothing(self):
+        make_records(expired=3)
+        bad = dict(POLICY, time_based_column_name="label")
+        with (
+            override_settings(DB_PURGE_RETENTION_POLICIES=[POLICY, bad]),
+            self.assertRaises(CommandError),
+        ):
+            run_command()
+        self.assertEqual(SampleRecord.objects.count(), 3)
+
+    def test_date_and_datetime_columns_validate(self):
+        date_policy = dict(POLICY, model_name="PolicyRecord")
+        for column in ("created_at", "due_on"):
+            with self.subTest(column=column):
+                Command().validate_policy(
+                    dict(date_policy, time_based_column_name=column)
+                )
+
     def test_invalid_policy_after_a_valid_one_stops_the_run_before_any_delete(self):
         make_records(expired=3)
         bad = dict(POLICY, data_retention_num_seconds=-5)
