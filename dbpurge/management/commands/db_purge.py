@@ -9,6 +9,7 @@ from django.core.exceptions import FieldDoesNotExist
 from django.core.management import CommandError
 from django.core.management.base import BaseCommand, CommandParser
 from django.db import transaction
+from django.db.models import DateField
 from django.utils import timezone
 
 from dbpurge import telemetry
@@ -21,6 +22,17 @@ TIME_IN_SECS = 30 * 24 * 60 * 60  # 30 days in seconds
 
 # Rows deleted per transaction when DB_PURGE_BATCH_SIZE is not set.
 DEFAULT_BATCH_SIZE = 1000
+
+# A policy takes exactly these keys. A missing key would otherwise surface as a
+# TypeError at delete time, and an extra key as a TypeError after validation.
+POLICY_KEYS = frozenset(
+    {
+        "app_name",
+        "model_name",
+        "time_based_column_name",
+        "data_retention_num_seconds",
+    }
+)
 
 # Used only when DB_PURGE_RETENTION_POLICIES is not set in Django settings.
 DEFAULT_RETENTION_POLICIES = [
@@ -116,7 +128,12 @@ class Command(BaseCommand):
             raise CommandError("DB_PURGE_BATCH_SIZE must be a positive integer.")
         return batch_size
 
-    def validate_policy(self, policy: dict[str, Any]) -> None:
+    def validate_policy(self, policy: Any) -> None:
+        if not isinstance(policy, dict) or set(policy) != POLICY_KEYS:
+            raise CommandError(
+                "A retention policy must be a dict with exactly these keys: "
+                f"{', '.join(sorted(POLICY_KEYS))}."
+            )
         app_name = policy.get("app_name")
         model_name = policy.get("model_name")
         time_based_column_name = policy.get("time_based_column_name")
@@ -132,12 +149,21 @@ class Command(BaseCommand):
 
         # Check if time_based_column_name exists in the model's fields
         try:
-            model._meta.get_field(time_based_column_name)
+            field = model._meta.get_field(time_based_column_name)
         except FieldDoesNotExist as exc:
             raise CommandError(
                 f"Time-based column '{time_based_column_name}' does not exist "
                 f"in model '{model_name}'."
             ) from exc
+
+        # DateTimeField subclasses DateField. Any other column type would be
+        # compared with the cutoff as text or as a number, which can match rows
+        # that are not expired.
+        if not isinstance(field, DateField):
+            raise CommandError(
+                f"Time-based column '{time_based_column_name}' on model "
+                f"'{model_name}' must be a DateField or DateTimeField."
+            )
 
         # Check if data_retention_num_seconds is a positive integer
         # bool is an int subclass, so True would otherwise mean "1 second".

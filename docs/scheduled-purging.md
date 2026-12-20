@@ -26,6 +26,14 @@ DB_PURGE_RETENTION_POLICIES = [
 | `time_based_column_name` | Date or datetime field that gives a row's age | `created_at` |
 | `data_retention_num_seconds` | Seconds a row is kept before deletion | `2592000` |
 
+A policy takes exactly these four keys. A policy that is not a dict, or that
+has a missing or extra key, is refused and the run stops before anything is
+counted or deleted.
+
+The time column must be a date or datetime field (`DateField` or
+`DateTimeField`). A policy that names any other column type, such as a
+`CharField`, is refused the same way.
+
 If the setting is absent, the command falls back to a placeholder policy that
 fails validation, so it cannot silently delete the wrong table.
 
