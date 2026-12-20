@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- `db_purge` now rejects a boolean `data_retention_num_seconds` with a
+  `CommandError`. Previously `True` was accepted as a one second retention
+  period and would delete nearly every row.
+- `db_purge` now reports a time column that is not on the model as a
+  `CommandError`. Previously the unreachable check let a raw
+  `FieldDoesNotExist` escape.
+
 ## 2.3.0 (2026-12-19)
 
 ### Added

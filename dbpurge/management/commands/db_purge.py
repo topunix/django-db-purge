@@ -5,6 +5,7 @@ from typing import Any
 
 from django.apps import apps
 from django.conf import settings
+from django.core.exceptions import FieldDoesNotExist
 from django.core.management import CommandError
 from django.core.management.base import BaseCommand, CommandParser
 from django.db import transaction
@@ -126,15 +127,19 @@ class Command(BaseCommand):
             ) from exc
 
         # Check if time_based_column_name exists in the model's fields
-        if not model._meta.get_field(time_based_column_name):
+        try:
+            model._meta.get_field(time_based_column_name)
+        except FieldDoesNotExist as exc:
             raise CommandError(
                 f"Time-based column '{time_based_column_name}' does not exist "
                 f"in model '{model_name}'."
-            )
+            ) from exc
 
         # Check if data_retention_num_seconds is a positive integer
+        # bool is an int subclass, so True would otherwise mean "1 second".
         if (
-            not isinstance(data_retention_num_seconds, int)
+            isinstance(data_retention_num_seconds, bool)
+            or not isinstance(data_retention_num_seconds, int)
             or data_retention_num_seconds <= 0
         ):
             raise CommandError("data_retention_num_seconds must be a positive integer.")
