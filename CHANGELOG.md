@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- `db_purge` now validates every retention policy before it counts or deletes
+  anything, so one invalid policy stops the whole run. Previously, policies
+  listed before an invalid one were purged before the run failed.
+
 ## 2.3.1 (2026-12-20)
 
 ### Fixed

@@ -321,6 +321,28 @@ class TestPolicyValidation(TestCase):
                     self.assertEqual(SampleRecord.objects.count(), 3)
                     SampleRecord.objects.all().delete()
 
+    def test_invalid_policy_after_a_valid_one_stops_the_run_before_any_delete(self):
+        make_records(expired=3)
+        bad = dict(POLICY, data_retention_num_seconds=-5)
+        with (
+            override_settings(DB_PURGE_RETENTION_POLICIES=[POLICY, bad]),
+            self.assertRaises(CommandError),
+        ):
+            run_command()
+        self.assertEqual(SampleRecord.objects.count(), 3)
+
+    def test_invalid_policy_after_a_valid_one_writes_no_dry_run_output(self):
+        make_records(expired=3)
+        bad = dict(POLICY, data_retention_num_seconds=-5)
+        out = io.StringIO()
+        with (
+            override_settings(DB_PURGE_RETENTION_POLICIES=[POLICY, bad]),
+            self.assertRaises(CommandError),
+        ):
+            call_command("db_purge", "--dry-run", stdout=out, no_color=True)
+        self.assertEqual(out.getvalue(), "")
+        self.assertEqual(SampleRecord.objects.count(), 3)
+
 
 @override_settings(DB_PURGE_RETENTION_POLICIES=[POLICY], DB_PURGE_BATCH_SIZE=10)
 class TestDryRun(TestCase):

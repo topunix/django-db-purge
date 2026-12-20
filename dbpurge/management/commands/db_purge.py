@@ -59,8 +59,12 @@ class Command(BaseCommand):
         )
 
         try:
+            # Validate every policy before any count or delete, so one invalid
+            # policy stops the whole run instead of leaving earlier policies
+            # purged.
             for policy in retention_policies:
                 self.validate_policy(policy)
+            for policy in retention_policies:
                 model_label = f"{policy['app_name']}.{policy['model_name']}"
                 span_attributes: dict[str, str | bool | int] = {
                     "dbpurge.model_label": model_label,
