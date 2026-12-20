@@ -3,7 +3,8 @@ import logging
 import secrets
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -311,6 +312,40 @@ def _log_call(
     )
 
 
+@contextmanager
+def _logged_call(
+    tool: str,
+    success: str,
+    policy_name: str | None = None,
+    params: dict[str, Any] | None = None,
+) -> Iterator[dict[str, Any]]:
+    """
+    Wrap one tool call in its span and emit its single dbpurge.mcp record.
+
+    Yields the record's fields. The body replaces params with the
+    validated params once validation passes, and sets row_count (and
+    duration_seconds) before returning. A PurgePolicyError is logged as
+    rejected and re-raised as a ToolError; any other exception is logged
+    as error and propagates unchanged. The success record is emitted
+    only after the body completes, so a failure while logging it is not
+    logged a second time.
+    """
+    fields: dict[str, Any] = {"policy_name": policy_name, "params": _received(params)}
+    with telemetry.tool_span(tool, policy_name):
+        try:
+            yield fields
+        except PurgePolicyError as exc:
+            if isinstance(exc, PurgeRowCapError):
+                fields["row_count"] = exc.row_count
+            _log_call(tool, "rejected", **fields, reason=str(exc))
+            raise ToolError(str(exc)) from exc
+        except Exception:
+            _log_call(tool, "error", **fields)
+            raise
+        else:
+            _log_call(tool, success, **fields)
+
+
 @mcp.tool
 def list_policies() -> list[PolicyInfo]:
     """
@@ -327,16 +362,9 @@ def list_policies() -> list[PolicyInfo]:
     means a float such as 5.0 is rejected), and choice must equal one
     of choices exactly. An empty list means nothing is purgeable.
     """
-    with telemetry.tool_span("list_policies"):
-        try:
-            policies = describe_policies()
-        except PurgePolicyError as exc:
-            _log_call("list_policies", "rejected", reason=str(exc))
-            raise ToolError(str(exc)) from exc
-        except Exception:
-            _log_call("list_policies", "error")
-            raise
-        _log_call("list_policies", "listed", row_count=len(policies))
+    with _logged_call("list_policies", "listed") as call:
+        policies = describe_policies()
+        call["row_count"] = len(policies)
         return policies
 
 
@@ -591,53 +619,11 @@ def preview_purge(
     to execute_purge before it expires (5 minutes) to actually delete
     rows. This tool performs no deletion.
     """
-    with telemetry.tool_span("preview_purge", policy_name):
-        try:
-            policy, validated = _load_request(policy_name, params)
-        except PurgePolicyError as exc:
-            _log_call(
-                "preview_purge",
-                "rejected",
-                policy_name=policy_name,
-                params=_received(params),
-                reason=str(exc),
-            )
-            raise ToolError(str(exc)) from exc
-        except Exception:
-            _log_call(
-                "preview_purge",
-                "error",
-                policy_name=policy_name,
-                params=_received(params),
-            )
-            raise
-        try:
-            preview = _preview_loaded(policy, validated)
-        except PurgePolicyError as exc:
-            _log_call(
-                "preview_purge",
-                "rejected",
-                policy_name=policy_name,
-                params=dict(validated),
-                row_count=exc.row_count if isinstance(exc, PurgeRowCapError) else None,
-                reason=str(exc),
-            )
-            raise ToolError(str(exc)) from exc
-        except Exception:
-            _log_call(
-                "preview_purge",
-                "error",
-                policy_name=policy_name,
-                params=dict(validated),
-            )
-            raise
-        _log_call(
-            "preview_purge",
-            "issued",
-            policy_name=policy_name,
-            params=dict(validated),
-            row_count=preview["row_count"],
-        )
+    with _logged_call("preview_purge", "issued", policy_name, params) as call:
+        policy, validated = _load_request(policy_name, params)
+        call["params"] = dict(validated)
+        preview = _preview_loaded(policy, validated)
+        call["row_count"] = preview["row_count"]
         return preview
 
 
@@ -803,53 +789,12 @@ def execute_purge(
     "row set changed" error naming the previewed and current row
     counts, rather than deleting a set the caller never saw.
     """
-    with telemetry.tool_span("execute_purge", policy_name):
-        try:
-            policy, validated = _load_request(policy_name, params)
-        except PurgePolicyError as exc:
-            _log_call(
-                "execute_purge",
-                "rejected",
-                policy_name=policy_name,
-                params=_received(params),
-                reason=str(exc),
-            )
-            raise ToolError(str(exc)) from exc
-        except Exception:
-            _log_call(
-                "execute_purge",
-                "error",
-                policy_name=policy_name,
-                params=_received(params),
-            )
-            raise
-        try:
-            result = _execute_loaded(policy, validated, confirmation_token)
-        except PurgePolicyError as exc:
-            _log_call(
-                "execute_purge",
-                "rejected",
-                policy_name=policy_name,
-                params=dict(validated),
-                reason=str(exc),
-            )
-            raise ToolError(str(exc)) from exc
-        except Exception:
-            _log_call(
-                "execute_purge",
-                "error",
-                policy_name=policy_name,
-                params=dict(validated),
-            )
-            raise
-        _log_call(
-            "execute_purge",
-            "consumed",
-            policy_name=policy_name,
-            params=dict(validated),
-            row_count=result["deleted_count"],
-            duration_seconds=result["duration_seconds"],
-        )
+    with _logged_call("execute_purge", "consumed", policy_name, params) as call:
+        policy, validated = _load_request(policy_name, params)
+        call["params"] = dict(validated)
+        result = _execute_loaded(policy, validated, confirmation_token)
+        call["row_count"] = result["deleted_count"]
+        call["duration_seconds"] = result["duration_seconds"]
         return result
 
 
