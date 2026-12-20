@@ -15,7 +15,6 @@ try:
 except ImportError:
     from typing import TypedDict
 
-from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
@@ -34,6 +33,7 @@ from dbpurge.policies import (
     get_policies,
     get_policy,
     hash_params,
+    load_fingerprint_fields,
     load_policies,
     validate_request,
 )
@@ -382,16 +382,13 @@ def _fingerprint_fields_for(model: type[Model]) -> tuple[str, ...]:
     for model, to include in its row-set fingerprint alongside the
     primary key.
 
-    Matched case-insensitively against model._meta.label, mirroring
-    DB_PURGE_MCP_ALLOWED_MODELS. Empty by default, so fingerprinting is
+    Read through load_fingerprint_fields(), which validates the setting and
+    matches labels case-insensitively, mirroring DB_PURGE_MCP_ALLOWED_MODELS.
+    Empty by default, so fingerprinting is
     PK-only unless a model opts in: not every model has an updated_at
     or version column to hash for in-place mutation detection.
     """
-    configured = getattr(settings, "DB_PURGE_MCP_FINGERPRINT_FIELDS", {})
-    for label, fields in configured.items():
-        if label.lower() == model._meta.label.lower():
-            return tuple(fields)
-    return ()
+    return load_fingerprint_fields().get(model._meta.label.lower(), ())
 
 
 def _row_set_snapshot(
@@ -825,12 +822,12 @@ class Command(BaseCommand):
     def handle(self, *args: Any, **options: Any) -> None:
         if FastMCP is None:
             raise CommandError(MISSING_FASTMCP_ERROR)
-        # Fail closed at startup: an invalid policy stops the command here, so
-        # the server never starts with a config it would reject on every call.
+        # Fail closed at startup: an invalid MCP setting stops the command here,
+        # so the server never starts with a config it would reject on every call.
         try:
             policies = load_policies()
         except ImproperlyConfigured as exc:
-            raise CommandError(f"Invalid DB_PURGE_MCP_POLICIES: {exc}") from exc
+            raise CommandError(f"Invalid MCP purge configuration: {exc}") from exc
         configure_stderr_logging()
         logger.info(
             "Starting django-db-purge MCP server over stdio with %s policies",

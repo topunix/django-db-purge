@@ -425,6 +425,9 @@ class TestStartup(TestCase):
         ):
             call_command("purge_mcp_server")
 
+        self.assertTrue(
+            str(ctx.exception).startswith("Invalid MCP purge configuration: ")
+        )
         self.assertIn("action must be", str(ctx.exception))
         self.assertIsInstance(ctx.exception.__cause__, ImproperlyConfigured)
         fake_mcp.run.assert_not_called()
@@ -440,7 +443,29 @@ class TestStartup(TestCase):
         ):
             call_command("purge_mcp_server")
 
+        self.assertTrue(
+            str(ctx.exception).startswith("Invalid MCP purge configuration: ")
+        )
         self.assertIn("DB_PURGE_MCP_MAX_ROWS", str(ctx.exception))
+        fake_mcp.run.assert_not_called()
+
+    def test_an_unknown_fingerprint_label_stops_startup(self):
+        fake_mcp = MagicMock()
+        with (
+            override_settings(
+                DB_PURGE_MCP_POLICIES={},
+                DB_PURGE_MCP_FINGERPRINT_FIELDS={"tests.NoSuchModel": ["label"]},
+            ),
+            patch.object(purge_mcp_server, "FastMCP", object()),
+            patch.object(purge_mcp_server, "mcp", fake_mcp),
+            patch.object(purge_mcp_server, "configure_stderr_logging"),
+            self.assertRaises(CommandError) as ctx,
+        ):
+            call_command("purge_mcp_server")
+
+        message = str(ctx.exception)
+        self.assertTrue(message.startswith("Invalid MCP purge configuration: "))
+        self.assertIn("DB_PURGE_MCP_FINGERPRINT_FIELDS", message)
         fake_mcp.run.assert_not_called()
 
 
@@ -1146,6 +1171,26 @@ class TestRealToolLayer(TestCase):
         self.assertFalse(result.is_error)
         names = {info["name"] for info in result.structured_content["result"]}
         self.assertEqual(names, set(POLICIES_BY_NAME))
+
+    def test_an_unknown_fingerprint_field_gives_the_opaque_error(self):
+        columns = [field.name for field in PolicyRecord._meta.concrete_fields]
+        with (
+            override_settings(
+                DB_PURGE_MCP_FINGERPRINT_FIELDS={"tests.PolicyRecord": ["nope"]}
+            ),
+            self.assertLogs("dbpurge.policies", "ERROR") as logs,
+        ):
+            result = self.call(
+                "preview_purge",
+                {"policy_name": "high_scores", "params": {"min_score": 5}},
+            )
+
+        self.assertTrue(result.is_error)
+        text = result.content[0].text
+        self.assertIn("Purge policies are not available", text)
+        for column in [*columns, "nope", "DB_PURGE_MCP_FINGERPRINT_FIELDS"]:
+            self.assertNotIn(column, text)
+        self.assertIn("DB_PURGE_MCP_FINGERPRINT_FIELDS", logs.output[0])
 
     def test_json_true_and_false_are_rejected_for_a_number_param(self):
         for value in (True, False):

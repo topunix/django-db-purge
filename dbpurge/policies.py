@@ -128,6 +128,68 @@ def get_max_rows_cap() -> int:
     return int(cap)
 
 
+def load_fingerprint_fields() -> dict[str, tuple[str, ...]]:
+    """
+    Read and validate DB_PURGE_MCP_FINGERPRINT_FIELDS, failing closed.
+
+    Returns a dict keyed by the lowercased model label, whose values are
+    the extra columns to hash into that model's row-set fingerprint. An
+    unset or empty setting returns {}, meaning primary-key-only
+    fingerprints. Any of these raises ImproperlyConfigured: the setting
+    is not a dict, a key is not the label of an installed model (matched
+    case-insensitively), a value is not a list or tuple (a bare string is
+    refused), or an entry is not a concrete column of the model.
+
+    A label for an installed model outside DB_PURGE_MCP_ALLOWED_MODELS is
+    accepted and has no effect, since that model can never be purged. Two
+    keys that differ only in case are refused as a duplicate.
+    """
+    raw = getattr(settings, "DB_PURGE_MCP_FINGERPRINT_FIELDS", None)
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise ImproperlyConfigured("DB_PURGE_MCP_FINGERPRINT_FIELDS must be a dict")
+    models = {model._meta.label.lower(): model for model in apps.get_models()}
+    validated: dict[str, tuple[str, ...]] = {}
+    for label, fields in raw.items():
+        if not isinstance(label, str) or label.lower() not in models:
+            raise ImproperlyConfigured(
+                "DB_PURGE_MCP_FINGERPRINT_FIELDS: each key must be the "
+                "'app_label.ModelName' of an installed model"
+            )
+        model = models[label.lower()]
+        if model._meta.label.lower() in validated:
+            raise ImproperlyConfigured(
+                f"DB_PURGE_MCP_FINGERPRINT_FIELDS: {model._meta.label!r} is "
+                "listed more than once (labels are matched case-insensitively)"
+            )
+        if not isinstance(fields, (list, tuple)):
+            raise ImproperlyConfigured(
+                f"DB_PURGE_MCP_FINGERPRINT_FIELDS[{label!r}] must be a list or tuple"
+            )
+        for field_name in fields:
+            _check_fingerprint_field(label, model, field_name)
+        validated[model._meta.label.lower()] = tuple(fields)
+    return validated
+
+
+def _check_fingerprint_field(
+    label: str, model: type[Model], field_name: object
+) -> None:
+    """Require field_name to name a concrete column on model."""
+    where = f"DB_PURGE_MCP_FINGERPRINT_FIELDS[{label!r}]"
+    if not isinstance(field_name, str):
+        raise ImproperlyConfigured(f"{where}: each field must be a string")
+    try:
+        field = model._meta.get_field(field_name)
+    except FieldDoesNotExist:
+        raise ImproperlyConfigured(
+            f"{where}: {field_name!r} is not a field on the model"
+        ) from None
+    if not getattr(field, "concrete", False):
+        raise ImproperlyConfigured(f"{where}: {field_name!r} is not a concrete column")
+
+
 def _is_int(value: object) -> bool:
     """Return whether value is an int and not a bool (bool subclasses int)."""
     return isinstance(value, int) and not isinstance(value, bool)
@@ -392,9 +454,11 @@ def _load_policy(name: object, raw: object) -> Policy:
 
 def load_policies() -> dict[str, Policy]:
     """
-    Read and validate DB_PURGE_MCP_POLICIES, failing closed.
+    Read and validate the MCP purge settings, failing closed.
 
-    Called on every tool call and once at server start. Any rule
+    That is DB_PURGE_MCP_POLICIES, DB_PURGE_MCP_MAX_ROWS and
+    DB_PURGE_MCP_FINGERPRINT_FIELDS. Called on every tool call and once
+    at server start. Any rule
     violation raises ImproperlyConfigured and nothing is returned, so
     one bad policy disables every policy rather than being skipped.
     An unset or empty setting returns an empty dict, meaning nothing is
@@ -402,7 +466,10 @@ def load_policies() -> dict[str, Policy]:
     """
     # Validate the global cap even when no policy sets its own max_rows, so
     # a bad DB_PURGE_MCP_MAX_ROWS fails here and not in the middle of a call.
+    # The fingerprint fields get the same treatment, so a typo fails closed
+    # here and not as a FieldError at preview.
     get_max_rows_cap()
+    load_fingerprint_fields()
     raw = getattr(settings, "DB_PURGE_MCP_POLICIES", None)
     if raw is None:
         return {}
@@ -428,7 +495,7 @@ def get_policies() -> dict[str, Policy]:
     try:
         return load_policies()
     except ImproperlyConfigured as exc:
-        logger.error("DB_PURGE_MCP_POLICIES failed validation: %s", exc)
+        logger.error("MCP purge configuration failed validation: %s", exc)
         raise PurgePolicyError(_POLICIES_UNAVAILABLE) from None
 
 
