@@ -36,6 +36,14 @@ Four settings configure the MCP server. For the shape of a policy, see
   fingerprints cover primary keys only (see
   [Safety handshake](tools.md#safety-handshake)). No model is assumed to have an
   `updated_at` or version column: configure whichever columns matter to you.
+  The setting is validated at startup and on every tool call. A key that is not
+  the label of an installed model, a value that is not a list or tuple (a bare
+  string is refused), or an entry that is not a concrete column of the model
+  raises `ImproperlyConfigured`. That disables every policy: `purge_mcp_server`
+  refuses to start, and each tool call returns the opaque "Purge policies are
+  not available" error, with the detail only in the `dbpurge.policies` log. A
+  label for an installed model outside `DB_PURGE_MCP_ALLOWED_MODELS` is
+  accepted and has no effect.
 
 ## Scheduled purging (`db_purge`)
 

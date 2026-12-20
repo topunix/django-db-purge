@@ -4,6 +4,12 @@
 
 ### Changed
 
+- `DB_PURGE_MCP_FINGERPRINT_FIELDS` is now validated wherever policies are
+  loaded, at server startup and on every tool call. An unknown model label, an
+  unknown or non-concrete field name, a bare string in place of a list, or a
+  setting that is not a dict now disables every policy. Previously an unknown
+  label was silently ignored and an unknown field raised a `FieldError` at
+  preview.
 - The `purge_mcp_server` startup `CommandError` now begins "Invalid MCP purge
   configuration: " instead of "Invalid DB_PURGE_MCP_POLICIES: ", because the
   wrapped error can name any MCP setting, not only the policies.

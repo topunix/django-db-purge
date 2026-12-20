@@ -15,6 +15,7 @@ from dbpurge.policies import (
     cutoff_bound,
     get_policy,
     hash_params,
+    load_fingerprint_fields,
     load_policies,
     validate_request,
 )
@@ -66,6 +67,67 @@ class PolicyConfigTestCase(SimpleTestCase):
         for case in cases:
             with self.subTest(case=case):
                 self.assertInvalid(make(case))
+
+
+class TestLoadFingerprintFields(SimpleTestCase):
+    def load(self, setting):
+        with override_settings(DB_PURGE_MCP_FINGERPRINT_FIELDS=setting):
+            return load_fingerprint_fields()
+
+    def assertInvalid(self, setting):
+        with self.assertRaises(ImproperlyConfigured) as ctx:
+            self.load(setting)
+        self.assertTrue(
+            str(ctx.exception).startswith("DB_PURGE_MCP_FINGERPRINT_FIELDS")
+        )
+
+    def test_unset_setting_and_empty_dict_load_nothing(self):
+        self.assertEqual(self.load({}), {})
+        with override_settings():
+            del settings.DB_PURGE_MCP_FINGERPRINT_FIELDS
+            self.assertEqual(load_fingerprint_fields(), {})
+
+    def test_invalid_settings_are_refused(self):
+        cases = {
+            "unknown label": {"tests.NoSuchModel": ["label"]},
+            "unknown field": {"tests.SampleRecord": ["nope"]},
+            "non-concrete field": {"tests.PolicyRecord": ["notes"]},
+            "bare string value": {"tests.SampleRecord": "label"},
+            "non-dict setting": [("tests.SampleRecord", ["label"])],
+            "non-string key": {1: ["label"]},
+        }
+        for name, setting in cases.items():
+            with self.subTest(name):
+                self.assertInvalid(setting)
+
+    def test_a_non_string_entry_is_refused(self):
+        self.assertInvalid({"tests.SampleRecord": [1]})
+
+    def test_a_differently_cased_label_returns_the_fields(self):
+        loaded = self.load({"TESTS.samplerecord": ["label"]})
+
+        self.assertEqual(loaded, {"tests.samplerecord": ("label",)})
+
+    def test_a_tuple_of_fields_is_accepted(self):
+        loaded = self.load({"tests.SampleRecord": ("label",)})
+
+        self.assertEqual(loaded, {"tests.samplerecord": ("label",)})
+
+    def test_a_model_outside_the_allowlist_is_accepted(self):
+        with override_settings(DB_PURGE_MCP_ALLOWED_MODELS=[]):
+            loaded = self.load({"tests.SampleRecord": ["label"]})
+
+        self.assertEqual(loaded, {"tests.samplerecord": ("label",)})
+
+    def test_load_policies_refuses_an_invalid_setting(self):
+        with (
+            override_settings(
+                DB_PURGE_MCP_POLICIES={},
+                DB_PURGE_MCP_FINGERPRINT_FIELDS={"tests.SampleRecord": ["nope"]},
+            ),
+            self.assertRaises(ImproperlyConfigured),
+        ):
+            load_policies()
 
 
 class TestLoadPolicies(PolicyConfigTestCase):
