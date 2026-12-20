@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.4.0 (2026-12-20)
+
 ### Changed
 
 - `db_purge` now validates every retention policy before it counts or deletes
