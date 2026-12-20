@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.3.1 (2026-12-20)
+
 ### Fixed
 
 - `db_purge` now rejects a boolean `data_retention_num_seconds` with a
