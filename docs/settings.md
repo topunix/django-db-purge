@@ -43,7 +43,8 @@ Four settings configure the MCP server. For the shape of a policy, see
   refuses to start, and each tool call returns the opaque "Purge policies are
   not available" error, with the detail only in the `dbpurge.policies` log. A
   label for an installed model outside `DB_PURGE_MCP_ALLOWED_MODELS` is
-  accepted and has no effect.
+  accepted and has no effect. Two keys that name the same model, however they
+  are cased, are refused as a duplicate.
 
 ## Scheduled purging (`db_purge`)
 

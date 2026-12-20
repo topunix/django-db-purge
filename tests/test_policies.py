@@ -95,10 +95,20 @@ class TestLoadFingerprintFields(SimpleTestCase):
             "bare string value": {"tests.SampleRecord": "label"},
             "non-dict setting": [("tests.SampleRecord", ["label"])],
             "non-string key": {1: ["label"]},
+            "duplicate label": {
+                "tests.SampleRecord": ["label"],
+                "tests.samplerecord": ["label"],
+            },
         }
         for name, setting in cases.items():
             with self.subTest(name):
                 self.assertInvalid(setting)
+
+    def test_a_duplicate_label_is_named_in_the_error(self):
+        with self.assertRaises(ImproperlyConfigured) as ctx:
+            self.load({"tests.SampleRecord": [], "TESTS.SAMPLERECORD": []})
+
+        self.assertIn("tests.SampleRecord", str(ctx.exception))
 
     def test_a_non_string_entry_is_refused(self):
         self.assertInvalid({"tests.SampleRecord": [1]})

@@ -141,7 +141,8 @@ def load_fingerprint_fields() -> dict[str, tuple[str, ...]]:
     refused), or an entry is not a concrete column of the model.
 
     A label for an installed model outside DB_PURGE_MCP_ALLOWED_MODELS is
-    accepted and has no effect, since that model can never be purged.
+    accepted and has no effect, since that model can never be purged. Two
+    keys that differ only in case are refused as a duplicate.
     """
     raw = getattr(settings, "DB_PURGE_MCP_FINGERPRINT_FIELDS", None)
     if raw is None:
@@ -157,6 +158,11 @@ def load_fingerprint_fields() -> dict[str, tuple[str, ...]]:
                 "'app_label.ModelName' of an installed model"
             )
         model = models[label.lower()]
+        if model._meta.label.lower() in validated:
+            raise ImproperlyConfigured(
+                f"DB_PURGE_MCP_FINGERPRINT_FIELDS: {model._meta.label!r} is "
+                "listed more than once (labels are matched case-insensitively)"
+            )
         if not isinstance(fields, (list, tuple)):
             raise ImproperlyConfigured(
                 f"DB_PURGE_MCP_FINGERPRINT_FIELDS[{label!r}] must be a list or tuple"
