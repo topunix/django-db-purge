@@ -1599,6 +1599,42 @@ class TestStructuredCallLog(PolicyTestCase):
         self.assertEqual(record.outcome, "error")
         self.assertEqual(record.levelname, "ERROR")
 
+    def test_execute_unexpected_exception_logs_validated_params(self):
+        params = {"older_than_seconds": 3600}
+        with (
+            patch.object(
+                purge_mcp_server, "_execute_loaded", side_effect=KeyError("x")
+            ),
+            self.assertLogs("dbpurge.mcp", "ERROR") as logs,
+            self.assertRaises(KeyError),
+        ):
+            purge_mcp_server.execute_purge("old_rows", "any-token", params)
+
+        record = self.one_record(logs)
+        self.assertEqual(record.outcome, "error")
+        self.assertEqual(record.levelname, "ERROR")
+        self.assertEqual(record.policy_name, "old_rows")
+        self.assertEqual(record.params, params)
+        self.assertIsNot(record.params, params)
+        self.assertIs(record.exc_info[0], KeyError)
+
+    def test_list_policies_unexpected_exception_logs_one_error(self):
+        with (
+            patch.object(
+                purge_mcp_server, "describe_policies", side_effect=KeyError("x")
+            ),
+            self.assertLogs("dbpurge.mcp", "ERROR") as logs,
+            self.assertRaises(KeyError),
+        ):
+            purge_mcp_server.list_policies()
+
+        record = self.one_record(logs)
+        self.assertEqual(record.outcome, "error")
+        self.assertEqual(record.levelname, "ERROR")
+        self.assertIsNone(record.policy_name)
+        self.assertIsNone(record.params)
+        self.assertIs(record.exc_info[0], KeyError)
+
     def test_invalid_config_logs_one_policy_error_and_one_call_record(self):
         bad = {"p": {**POLICIES_BY_NAME["failed_rows"], "action": "archive"}}
         with (
