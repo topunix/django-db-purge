@@ -98,7 +98,11 @@ operations without a prior preview of exactly those rows.
   so signatures and docstrings are part of the API contract.
 - Tests for the token lifecycle (valid, expired, parameter drift),
   the allowlist, and the row cap. Use Django TestCase with a toy model.
-- Work on a feature branch. Small, well-messaged commits. The history
+- Work on a feature branch named for the task spec slug: the spec
+  `docs/tasks/<slug>.md`, or a pasted spec titled `<slug>`, goes on branch
+  `<slug>`. This holds even when the session starts on or designates a
+  different working branch such as `claude/...`. Create or rename the branch
+  before the first commit. Small, well-messaged commits. The history
   should explain why each change was made, not just what changed.
 - Plain, readable code over cleverness. A reviewer should grasp the
   safety model from the tool docstrings alone.
