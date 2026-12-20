@@ -444,6 +444,17 @@ def issue_token(
     return token, expires_at
 
 
+def _record_is_valid(
+    record: _TokenRecord | None, policy_name: str, validated: dict[str, ParamValue]
+) -> bool:
+    """Return whether record exists, is unexpired, and binds this policy and params."""
+    return (
+        record is not None
+        and timezone.now() < record.expires_at
+        and record.params_hash == hash_params(policy_name, validated)
+    )
+
+
 def token_is_valid(
     token: str, policy_name: str, validated: dict[str, ParamValue]
 ) -> bool:
@@ -456,12 +467,7 @@ def token_is_valid(
     failure message prevents an agent (or attacker) from using error
     content to fingerprint token TTLs or probe for near-miss matches.
     """
-    record = _TOKENS.get(token)
-    if record is None:
-        return False
-    if timezone.now() >= record.expires_at:
-        return False
-    return record.params_hash == hash_params(policy_name, validated)
+    return _record_is_valid(_TOKENS.get(token), policy_name, validated)
 
 
 def _pop_valid_token(
@@ -483,13 +489,9 @@ def _pop_valid_token(
     retry.
     """
     record = _TOKENS.pop(token, None)
-    if record is None:
-        return None
-    if timezone.now() >= record.expires_at:
-        return None
-    if record.params_hash != hash_params(policy_name, validated):
-        return None
-    return record
+    if record is not None and _record_is_valid(record, policy_name, validated):
+        return record
+    return None
 
 
 def _reinstate_token(token: str, record: _TokenRecord) -> None:
