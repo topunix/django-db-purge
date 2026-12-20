@@ -327,6 +327,22 @@ class TestCronSpans(TestCase):
         self.assertEqual(children, [])
         self.assertEqual(parent.status.status_code, StatusCode.ERROR)
 
+    def test_invalid_policy_after_a_valid_one_emits_no_child_spans(self):
+        make_old_records(5)
+        bad = dict(CRON_POLICIES[1], data_retention_num_seconds=-5)
+        with (
+            override_settings(DB_PURGE_RETENTION_POLICIES=[CRON_POLICIES[0], bad]),
+            self.assertRaises(CommandError),
+        ):
+            self.run_command()
+
+        parent, children = self.spans()
+        self.assertEqual(children, [])
+        self.assertEqual(parent.status.status_code, StatusCode.ERROR)
+        self.assertEqual(parent.attributes["dbpurge.policies_run"], 0)
+        self.assertEqual(parent.attributes["dbpurge.row_count"], 0)
+        self.assertEqual(SampleRecord.objects.count(), 5)
+
 
 @override_settings(DB_PURGE_RETENTION_POLICIES=CRON_POLICIES, DB_PURGE_BATCH_SIZE=2)
 class TestCronWithoutOpenTelemetry(TestCase):

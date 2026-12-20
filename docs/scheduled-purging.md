@@ -53,6 +53,9 @@ snapshot is held longer than one batch.
   non-zero exit and a `CommandError` that reports how many rows were deleted
   before the failure. Earlier batches stay deleted, and the failed batch is
   rolled back. Later policies do not run. The next run picks up the remainder.
+- **Validation first.** Every policy is validated before any row is counted or
+  deleted, so an invalid policy stops the whole run and nothing is purged. This
+  applies to `--dry-run` too.
 - **Dry run.** `python manage.py db_purge --dry-run` runs the same validation
   as a real run (policies and batch size), reports the matching row count per
   policy, deletes nothing, and exits zero.
