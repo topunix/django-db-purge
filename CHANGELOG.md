@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- The `purge_mcp_server` startup `CommandError` now begins "Invalid MCP purge
+  configuration: " instead of "Invalid DB_PURGE_MCP_POLICIES: ", because the
+  wrapped error can name any MCP setting, not only the policies.
+
 ## 2.4.0 (2026-12-20)
 
 ### Changed

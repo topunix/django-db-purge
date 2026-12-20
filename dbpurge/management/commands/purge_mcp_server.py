@@ -825,12 +825,12 @@ class Command(BaseCommand):
     def handle(self, *args: Any, **options: Any) -> None:
         if FastMCP is None:
             raise CommandError(MISSING_FASTMCP_ERROR)
-        # Fail closed at startup: an invalid policy stops the command here, so
-        # the server never starts with a config it would reject on every call.
+        # Fail closed at startup: an invalid MCP setting stops the command here,
+        # so the server never starts with a config it would reject on every call.
         try:
             policies = load_policies()
         except ImproperlyConfigured as exc:
-            raise CommandError(f"Invalid DB_PURGE_MCP_POLICIES: {exc}") from exc
+            raise CommandError(f"Invalid MCP purge configuration: {exc}") from exc
         configure_stderr_logging()
         logger.info(
             "Starting django-db-purge MCP server over stdio with %s policies",

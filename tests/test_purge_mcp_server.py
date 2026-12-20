@@ -425,6 +425,9 @@ class TestStartup(TestCase):
         ):
             call_command("purge_mcp_server")
 
+        self.assertTrue(
+            str(ctx.exception).startswith("Invalid MCP purge configuration: ")
+        )
         self.assertIn("action must be", str(ctx.exception))
         self.assertIsInstance(ctx.exception.__cause__, ImproperlyConfigured)
         fake_mcp.run.assert_not_called()
@@ -440,6 +443,9 @@ class TestStartup(TestCase):
         ):
             call_command("purge_mcp_server")
 
+        self.assertTrue(
+            str(ctx.exception).startswith("Invalid MCP purge configuration: ")
+        )
         self.assertIn("DB_PURGE_MCP_MAX_ROWS", str(ctx.exception))
         fake_mcp.run.assert_not_called()
 
