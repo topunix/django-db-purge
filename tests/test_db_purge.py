@@ -303,6 +303,24 @@ class TestPolicyValidation(TestCase):
                     run_command(*args)
                 self.assertEqual(SampleRecord.objects.count(), 3)
 
+    def test_bool_retention_raises_command_error_and_deletes_nothing(self):
+        # make_records creates rows 10 days old, so True (1 second) would match.
+        for value in (True, False):
+            for args in ([], ["--dry-run"]):
+                with self.subTest(value=value, args=args):
+                    make_records(expired=3)
+                    bad = dict(POLICY, data_retention_num_seconds=value)
+                    with (
+                        override_settings(DB_PURGE_RETENTION_POLICIES=[bad]),
+                        self.assertRaisesMessage(
+                            CommandError,
+                            "data_retention_num_seconds must be a positive integer.",
+                        ),
+                    ):
+                        run_command(*args)
+                    self.assertEqual(SampleRecord.objects.count(), 3)
+                    SampleRecord.objects.all().delete()
+
 
 @override_settings(DB_PURGE_RETENTION_POLICIES=[POLICY], DB_PURGE_BATCH_SIZE=10)
 class TestDryRun(TestCase):

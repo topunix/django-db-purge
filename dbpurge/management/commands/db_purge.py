@@ -136,8 +136,10 @@ class Command(BaseCommand):
             ) from exc
 
         # Check if data_retention_num_seconds is a positive integer
+        # bool is an int subclass, so True would otherwise mean "1 second".
         if (
-            not isinstance(data_retention_num_seconds, int)
+            isinstance(data_retention_num_seconds, bool)
+            or not isinstance(data_retention_num_seconds, int)
             or data_retention_num_seconds <= 0
         ):
             raise CommandError("data_retention_num_seconds must be a positive integer.")
