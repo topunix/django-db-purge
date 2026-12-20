@@ -3,6 +3,7 @@ import unittest
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
+from django.core.exceptions import FieldDoesNotExist
 from django.core.management import CommandError, call_command
 from django.db import connection
 from django.db.models.query import QuerySet
@@ -31,7 +32,7 @@ class TestDBRetentionPolicy(unittest.TestCase):
     def test_nonexistent_time_based_column(self, mock_get_model):
         # Mock existing model
         mock_model = MagicMock()
-        mock_model._meta.get_field.return_value = None
+        mock_model._meta.get_field.side_effect = FieldDoesNotExist
         mock_get_model.return_value = mock_model
 
         policy = {
@@ -285,6 +286,38 @@ class TestBatchSizeValidation(TestCase):
                     ):
                         run_command(*args)
                     self.assertEqual(len(ctx.captured_queries), 0)
+                    self.assertEqual(SampleRecord.objects.count(), 3)
+                    SampleRecord.objects.all().delete()
+
+
+class TestPolicyValidation(TestCase):
+    def test_missing_time_column_raises_command_error_and_deletes_nothing(self):
+        make_records(expired=3)
+        bad = dict(POLICY, time_based_column_name="no_such_column")
+        for args in ([], ["--dry-run"]):
+            with self.subTest(args=args):
+                with (
+                    override_settings(DB_PURGE_RETENTION_POLICIES=[bad]),
+                    self.assertRaisesMessage(CommandError, "does not exist"),
+                ):
+                    run_command(*args)
+                self.assertEqual(SampleRecord.objects.count(), 3)
+
+    def test_bool_retention_raises_command_error_and_deletes_nothing(self):
+        # make_records creates rows 10 days old, so True (1 second) would match.
+        for value in (True, False):
+            for args in ([], ["--dry-run"]):
+                with self.subTest(value=value, args=args):
+                    make_records(expired=3)
+                    bad = dict(POLICY, data_retention_num_seconds=value)
+                    with (
+                        override_settings(DB_PURGE_RETENTION_POLICIES=[bad]),
+                        self.assertRaisesMessage(
+                            CommandError,
+                            "data_retention_num_seconds must be a positive integer.",
+                        ),
+                    ):
+                        run_command(*args)
                     self.assertEqual(SampleRecord.objects.count(), 3)
                     SampleRecord.objects.all().delete()
 
