@@ -22,6 +22,17 @@ TIME_IN_SECS = 30 * 24 * 60 * 60  # 30 days in seconds
 # Rows deleted per transaction when DB_PURGE_BATCH_SIZE is not set.
 DEFAULT_BATCH_SIZE = 1000
 
+# A policy takes exactly these keys. A missing key would otherwise surface as a
+# TypeError at delete time, and an extra key as a TypeError after validation.
+POLICY_KEYS = frozenset(
+    {
+        "app_name",
+        "model_name",
+        "time_based_column_name",
+        "data_retention_num_seconds",
+    }
+)
+
 # Used only when DB_PURGE_RETENTION_POLICIES is not set in Django settings.
 DEFAULT_RETENTION_POLICIES = [
     {
@@ -116,7 +127,12 @@ class Command(BaseCommand):
             raise CommandError("DB_PURGE_BATCH_SIZE must be a positive integer.")
         return batch_size
 
-    def validate_policy(self, policy: dict[str, Any]) -> None:
+    def validate_policy(self, policy: Any) -> None:
+        if not isinstance(policy, dict) or set(policy) != POLICY_KEYS:
+            raise CommandError(
+                "A retention policy must be a dict with exactly these keys: "
+                f"{', '.join(sorted(POLICY_KEYS))}."
+            )
         app_name = policy.get("app_name")
         model_name = policy.get("model_name")
         time_based_column_name = policy.get("time_based_column_name")

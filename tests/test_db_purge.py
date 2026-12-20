@@ -16,13 +16,12 @@ from tests.models import SampleRecord
 
 
 class TestDBRetentionPolicy(unittest.TestCase):
-    @patch("dbpurge.management.commands.db_purge.apps.get_model")
-    def test_policy_validation(self, mock_get_model):
+    def test_policy_validation(self):
         # Valid policy
         valid_policy = {
-            "app_name": "mock_app",
-            "model_name": "MockModel",
-            "time_based_column_name": "timestamp",
+            "app_name": "tests",
+            "model_name": "SampleRecord",
+            "time_based_column_name": "created_at",
             "data_retention_num_seconds": 86400 * 7 * 8,  # 8 weeks
         }
         cmd = Command()
@@ -320,6 +319,38 @@ class TestPolicyValidation(TestCase):
                         run_command(*args)
                     self.assertEqual(SampleRecord.objects.count(), 3)
                     SampleRecord.objects.all().delete()
+
+    def test_wrong_policy_shape_raises_command_error(self):
+        extra = dict(POLICY, batch_size=5)
+        cases = {
+            "extra key": extra,
+            "non-dict": ["tests", "SampleRecord", "created_at", 3600],
+            "none": None,
+            **{
+                f"missing {key}": {k: v for k, v in POLICY.items() if k != key}
+                for key in POLICY
+            },
+        }
+        for name, bad in cases.items():
+            with (
+                self.subTest(case=name),
+                self.assertRaisesMessage(
+                    CommandError, "must be a dict with exactly these keys"
+                ),
+            ):
+                Command().validate_policy(bad)
+
+    def test_wrong_shape_after_a_valid_policy_deletes_nothing(self):
+        make_records(expired=3)
+        bad = dict(POLICY, batch_size=5)
+        for args in ([], ["--dry-run"]):
+            with self.subTest(args=args):
+                with (
+                    override_settings(DB_PURGE_RETENTION_POLICIES=[POLICY, bad]),
+                    self.assertRaisesMessage(CommandError, "exactly these keys"),
+                ):
+                    run_command(*args)
+                self.assertEqual(SampleRecord.objects.count(), 3)
 
     def test_invalid_policy_after_a_valid_one_stops_the_run_before_any_delete(self):
         make_records(expired=3)

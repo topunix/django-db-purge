@@ -7,6 +7,10 @@
 - `db_purge` now validates every retention policy before it counts or deletes
   anything, so one invalid policy stops the whole run. Previously, policies
   listed before an invalid one were purged before the run failed.
+- `db_purge` now refuses a retention policy that is not a dict or whose keys
+  are not exactly `app_name`, `model_name`, `time_based_column_name` and
+  `data_retention_num_seconds`, with a `CommandError`. Previously a missing or
+  extra key could raise a `TypeError` after validation had passed.
 
 ## 2.3.1 (2026-12-20)
 
